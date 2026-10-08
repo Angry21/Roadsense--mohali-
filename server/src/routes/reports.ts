@@ -1,0 +1,219 @@
+import { Router, Request, Response, NextFunction } from 'express';
+import { getPersistenceService } from '../services/reportPersistence.js';
+import { createAppError } from '../middleware/errorHandler.js';
+import type {
+  ReportCreateRequest,
+  ReportCreateResponse,
+  ReportHistoryResponse,
+  ReportDetailResponse,
+  ReportPatchRequest,
+  ReportPatchResponse,
+} from '@roadsense/shared';
+
+const router = Router();
+
+/**
+ * /api/reports router
+ *
+ * Implements:
+ * - POST /api/reports: Persist completed report draft with automated duplicate check
+ * - GET  /api/reports: Retrieve local report history for current installation
+ * - GET  /api/reports/:id: Retrieve single report details
+ *
+ * SECURITY & PRIVACY INVARIANTS:
+ * - Local installation isolation via X-RoadSense-Installation-Id header.
+ * - This installation identifier is an MVP convenience feature, NOT an authentication system.
+ * - Client cannot override reportId, createdAt, updatedAt, duplicate status, or internal fields.
+ * - Unrouted reports are valid and can be saved.
+ */
+
+// Helper to extract installation ID
+function getInstallationId(req: Request): string {
+  const header = req.headers['x-roadsense-installation-id'];
+  if (typeof header === 'string' && header.trim().length > 0) {
+    return header.trim();
+  }
+  return 'default-installation';
+}
+
+/**
+ * POST /api/reports
+ * Save completed report and execute duplicate detection.
+ */
+router.post('/', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const requestId =
+      (res.locals['requestId'] as string) || req.headers['x-request-id']?.toString() || 'unknown';
+    const installationId = getInstallationId(req);
+
+    const body = req.body as Partial<ReportCreateRequest>;
+
+    // 1. Payload validation
+    if (!body || typeof body !== 'object') {
+      return next(createAppError('Request body must be a valid JSON object.', 400, 'BAD_REQUEST'));
+    }
+
+    if (!body.image || !body.image.fileName || !body.image.mimeType) {
+      return next(createAppError('Image evidence metadata is required.', 400, 'IMG_REQUIRED'));
+    }
+
+    if (!body.ai || !body.ai.analysis || !body.ai.meta) {
+      return next(createAppError('AI analysis is required to persist a report.', 400, 'AI_REQUIRED'));
+    }
+
+    if (!body.routing || !body.routing.status) {
+      return next(
+        createAppError(
+          'Routing evaluation result (routed or unrouted) is required.',
+          400,
+          'ROUTING_REQUIRED'
+        )
+      );
+    }
+
+    // Allowlisted payload construction - strictly discards any client-supplied reportId, duplicate, timestamps
+    const payload: ReportCreateRequest = {
+      image: {
+        fileName: String(body.image.fileName),
+        mimeType: body.image.mimeType,
+        sizeBytes: Number(body.image.sizeBytes) || 1,
+        width: Number(body.image.width) || 1,
+        height: Number(body.image.height) || 1,
+      },
+      location: body.location
+        ? {
+            latitude: Number(body.location.latitude),
+            longitude: Number(body.location.longitude),
+            accuracyMeters: Number(body.location.accuracyMeters) || 0,
+            capturedAt: body.location.capturedAt || new Date().toISOString(),
+          }
+        : null,
+      ai: {
+        analysis: body.ai.analysis,
+        meta: body.ai.meta,
+      },
+      routing: body.routing,
+    };
+
+    const persistenceService = getPersistenceService();
+    const result = await persistenceService.createReport(payload, installationId);
+
+    const responseBody: ReportCreateResponse = {
+      ok: true,
+      reportId: result.reportId,
+      status: result.status,
+      duplicate: result.duplicate,
+      requestId,
+    };
+
+    res.status(201).json(responseBody);
+    return;
+  } catch (err: unknown) {
+    next(err);
+    return;
+  }
+});
+
+/**
+ * GET /api/reports
+ * Fetch report history scoped to current installation.
+ */
+router.get('/', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const requestId =
+      (res.locals['requestId'] as string) || req.headers['x-request-id']?.toString() || 'unknown';
+    const installationId = getInstallationId(req);
+
+    const persistenceService = getPersistenceService();
+    const reports = await persistenceService.getHistory(installationId);
+
+    const responseBody: ReportHistoryResponse = {
+      ok: true,
+      reports,
+      requestId,
+    };
+
+    res.status(200).json(responseBody);
+    return;
+  } catch (err: unknown) {
+    next(err);
+    return;
+  }
+});
+
+/**
+ * GET /api/reports/:id
+ * Retrieve details of a specific report.
+ */
+router.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const requestId =
+      (res.locals['requestId'] as string) || req.headers['x-request-id']?.toString() || 'unknown';
+    const reportId = req.params['id'];
+
+    if (!reportId || !/^RS-MHL-[A-Za-z0-9-]+$/.test(reportId)) {
+      return next(createAppError('Invalid report ID format.', 400, 'BAD_REQUEST'));
+    }
+
+    const persistenceService = getPersistenceService();
+    const report = await persistenceService.getReportById(reportId);
+
+    if (!report) {
+      return next(createAppError('Report not found.', 404, 'REPORT_NOT_FOUND'));
+    }
+
+    const responseBody: ReportDetailResponse = {
+      ok: true,
+      report,
+      requestId,
+    };
+
+    res.status(200).json(responseBody);
+    return;
+  } catch (err: unknown) {
+    next(err);
+    return;
+  }
+});
+
+/**
+ * PATCH /api/reports/:id
+ * Update report complaint draft, lifecycle status, handoff metadata, or reference ID.
+ */
+router.patch('/:id', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const requestId =
+      (res.locals['requestId'] as string) || req.headers['x-request-id']?.toString() || 'unknown';
+    const reportId = req.params['id'];
+    const installationId = getInstallationId(req);
+
+    if (!reportId || !/^RS-MHL-[A-Za-z0-9-]+$/.test(reportId)) {
+      return next(createAppError('Invalid report ID format.', 400, 'BAD_REQUEST'));
+    }
+
+    const body = req.body as Partial<ReportPatchRequest>;
+    if (!body || typeof body !== 'object') {
+      return next(createAppError('Request body must be a valid JSON object.', 400, 'BAD_REQUEST'));
+    }
+
+    const persistenceService = getPersistenceService();
+    const updatedReport = await persistenceService.patchReport(reportId, body, installationId);
+
+    const responseBody: ReportPatchResponse = {
+      ok: true,
+      reportId: updatedReport.reportId,
+      status: updatedReport.status,
+      complaint: updatedReport.complaint,
+      submission: updatedReport.submission,
+      requestId,
+    };
+
+    res.status(200).json(responseBody);
+    return;
+  } catch (err: unknown) {
+    next(err);
+    return;
+  }
+});
+
+export { router as reportsRouter };

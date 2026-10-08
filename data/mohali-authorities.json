@@ -1,0 +1,90 @@
+{
+  "registryVersion": "1.0",
+  "verifiedAt": "2026-10-07",
+  "notes": "These values must be re-verified before every public release. Do not treat as permanent constants.",
+  "authorities": [
+    {
+      "id": "mc-mohali-general",
+      "name": "Municipal Corporation SAS Nagar (Mohali)",
+      "scope": {
+        "city": "SAS Nagar / Mohali",
+        "state": "Punjab",
+        "country": "India"
+      },
+      "channels": [
+        {
+          "type": "portal",
+          "label": "Official MC SAS Nagar grievance portal",
+          "url": "https://e-nigam.punjab.gov.in/Home/ContactUs?mcid=1001",
+          "sourceId": "S-001",
+          "sourceUrl": "https://e-nigam.punjab.gov.in/Home/ContactUs?mcid=1001",
+          "verifiedAt": "2026-10-07"
+        },
+        {
+          "type": "phone",
+          "label": "Toll-free complaint centre",
+          "value": "1800-137-0007",
+          "sourceId": "S-002",
+          "sourceUrl": "https://www.mcmohali.punjab.gov.in/SecureFileStructure/Mohali/CITIZENCHARTER.pdf",
+          "verifiedAt": "2026-10-07"
+        }
+      ],
+      "notes": "General municipal grievance route. This registry does not prove exact road ownership. Source: MC Mohali Citizen Charter and official e-nigam portal."
+    },
+    {
+      "id": "punjab-lg-general",
+      "name": "Punjab Local Government (mSewa / PGRS)",
+      "scope": {
+        "city": "Punjab (statewide fallback)",
+        "state": "Punjab",
+        "country": "India"
+      },
+      "channels": [
+        {
+          "type": "portal",
+          "label": "mSewa grievance portal",
+          "url": "https://e-nigam.punjab.gov.in/LGContact/ContactUs",
+          "sourceId": "S-003",
+          "sourceUrl": "https://e-nigam.punjab.gov.in/LGContact/ContactUs",
+          "verifiedAt": "2026-10-07"
+        },
+        {
+          "type": "whatsapp",
+          "label": "WhatsApp grievance",
+          "value": "87509-75975",
+          "sourceId": "S-003",
+          "sourceUrl": "https://e-nigam.punjab.gov.in/LGContact/ContactUs",
+          "verifiedAt": "2026-10-07"
+        },
+        {
+          "type": "phone",
+          "label": "Punjab LG helpline",
+          "value": "1800-1800-0172",
+          "sourceId": "S-003",
+          "sourceUrl": "https://e-nigam.punjab.gov.in/LGContact/ContactUs",
+          "verifiedAt": "2026-10-07"
+        },
+        {
+          "type": "email",
+          "label": "Punjab LG grievance email",
+          "value": "pgrs.lg@punjab.gov.in",
+          "sourceId": "S-003",
+          "sourceUrl": "https://e-nigam.punjab.gov.in/LGContact/ContactUs",
+          "verifiedAt": "2026-10-07"
+        }
+      ],
+      "notes": "Statewide Punjab Local Government fallback channel. Use when MC-Mohali routing is unavailable."
+    }
+  ],
+  "mohaliServiceArea": {
+    "description": "Conservative bounding box for supported Mohali service area. Not a legal boundary.",
+    "strategy": "bounding-box",
+    "boundingBox": {
+      "latMin": 30.65,
+      "latMax": 30.78,
+      "lonMin": 76.68,
+      "lonMax": 76.82
+    },
+    "notes": "This bounding box is a conservative approximation of the SAS Nagar / Mohali district. It is NOT an authoritative administrative boundary. Coordinates outside this box are treated as unrouted."
+  }
+}
