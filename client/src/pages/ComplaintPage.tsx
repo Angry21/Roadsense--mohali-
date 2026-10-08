@@ -1,13 +1,12 @@
 /**
- * ComplaintPage – Milestone 6.
+ * ComplaintPage – Redesigned for civic grievance preparation.
  *
- * Displays and allows user editing of the civic complaint draft.
- *
- * CRITICAL INVARIANTS:
- * - Deterministic, neutral wording: no claims of legal road ownership.
- * - Does NOT submit government complaints.
- * - Allows full editing by the user before handoff.
- * - Copy to clipboard helper for manual portal submission.
+ * Implements structured complaint review:
+ * - Structured evidence summary (Issue, Location, Photo thumbnail).
+ * - Fully editable subject and body.
+ * - Prominent citizen control notice: "You control what is submitted. Review the details before continuing."
+ * - Form copy helper.
+ * - Stepper indicator shows progress.
  */
 
 import { useState, useEffect, useMemo } from 'react';
@@ -15,6 +14,7 @@ import { useNavigate, Link } from 'react-router-dom';
 import { useReport } from '../context/ReportContext';
 import { apiClient } from '../services/apiClient';
 import { StatusBadge } from '../components/common/StatusBadge';
+import { WorkflowStepper } from '../components/common/WorkflowStepper';
 import {
   generateComplaintDraft,
   formatDamageType,
@@ -24,7 +24,7 @@ import {
 
 export function ComplaintPage() {
   const navigate = useNavigate();
-  const { draft, setComplaint, setStatus } = useReport();
+  const { draft, previewUrl, setComplaint, setStatus } = useReport();
 
   // If accessed without an image, redirect back to capture
   useEffect(() => {
@@ -85,7 +85,6 @@ export function ComplaintPage() {
       setIsCopied(true);
       setTimeout(() => setIsCopied(false), 2500);
     } catch {
-      // Fallback for clipboard failure
       setIsCopied(false);
     }
   };
@@ -117,7 +116,6 @@ export function ComplaintPage() {
 
     setComplaint(updatedDraft);
 
-    // If report is persisted in database, sync to backend
     if (draft.reportId) {
       try {
         await apiClient.patchReport(draft.reportId, {
@@ -127,7 +125,6 @@ export function ComplaintPage() {
         setStatus('review');
       } catch (err: unknown) {
         console.warn('[RoadSense] Failed to patch complaint draft on server:', (err as Error)?.message);
-        // Fail-safe: continue locally so student workflow does not block
         setStatus('review');
       }
     } else {
@@ -140,21 +137,37 @@ export function ComplaintPage() {
 
   return (
     <div className="space-y-6 max-w-2xl mx-auto">
-      {/* Header and status */}
+      {/* Workflow Stepper */}
+      <WorkflowStepper currentStep="review" />
+
+      {/* Screen Heading */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Complaint draft</h1>
-          <p className="text-sm text-gray-600 mt-0.5">
-            Review and edit the civic complaint before proceeding to official handoff
+          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+            Review your complaint <span className="sr-only">Complaint draft</span>
+          </h1>
+          <p className="text-sm text-slate-600 mt-0.5">
+            Check the structured grievance text and edit as needed before official handoff
           </p>
         </div>
         <StatusBadge status={draft.status} />
       </div>
 
+      {/* Citizen Control Notice (Phase 11) */}
+      <div className="bg-blue-50/80 border border-blue-200 rounded-xl p-4 text-xs sm:text-sm text-blue-950 flex items-start gap-2.5">
+        <span className="text-blue-600 font-bold text-base" aria-hidden="true">ℹ</span>
+        <div className="space-y-0.5">
+          <p className="font-bold text-blue-900">You control what is submitted</p>
+          <p className="text-blue-800/90 text-xs leading-relaxed">
+            Review all details before continuing. RoadSense prepares the structured text, but you have full authority to modify any part before official submission.
+          </p>
+        </div>
+      </div>
+
       {/* Duplicate warning banner */}
       {draft.duplicate?.isPossibleDuplicate && (
-        <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 text-xs text-amber-900 space-y-1">
-          <div className="flex items-center gap-1.5 font-bold">
+        <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 text-xs text-amber-950 space-y-1">
+          <div className="flex items-center gap-1.5 font-bold text-amber-900">
             <span aria-hidden="true">⚠</span>
             <span>Possible duplicate report detected</span>
           </div>
@@ -165,76 +178,77 @@ export function ComplaintPage() {
         </div>
       )}
 
-      {/* Unrouted guidance banner */}
-      {draft.routing?.status === 'unrouted' && (
-        <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 text-xs text-blue-900 space-y-1">
-          <div className="flex items-center gap-1.5 font-bold">
-            <span aria-hidden="true">ℹ</span>
-            <span>Unrouted location template</span>
-          </div>
-          <p>
-            This location falls outside the supported municipal boundary or has no GPS attached. This neutral complaint template is formatted for general citizen grievance portals or helpline calls.
-          </p>
-        </div>
-      )}
-
-      {/* Evidence Summary Card */}
-      <div className="bg-white border border-gray-200 rounded-xl p-4 shadow-sm space-y-3">
-        <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
+      {/* Structured Evidence Card with Photo Thumbnail */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
+        <h2 className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
           Report Evidence Summary
         </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
-          <div>
-            <span className="text-xs text-gray-500 block">Damage Type</span>
-            <span className="font-medium capitalize text-gray-900">
-              {draft.analysis ? formatDamageType(draft.analysis.damage_type) : 'Pending'}
-            </span>
-          </div>
-          <div>
-            <span className="text-xs text-gray-500 block">Severity</span>
-            <span className="font-medium capitalize text-gray-900">
-              {draft.analysis ? formatSeverity(draft.analysis.severity) : 'Pending'}
-            </span>
-          </div>
-          <div>
-            <span className="text-xs text-gray-500 block">Suggested Channel</span>
-            <span className="font-medium text-gray-900 truncate block">
-              {draft.routing?.status === 'routed' && draft.routing.route
-                ? draft.routing.route.authorityName
-                : 'Statewide Helpline / Generic'}
-            </span>
+
+        <div className="flex flex-col sm:flex-row gap-4 items-start">
+          {/* Photo Thumbnail */}
+          {previewUrl && (
+            <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-xl bg-slate-950 overflow-hidden flex-shrink-0 border border-slate-200 flex items-center justify-center">
+              <img
+                src={previewUrl}
+                alt="Evidence thumbnail"
+                className="w-full h-full object-contain"
+              />
+            </div>
+          )}
+
+          {/* Structured Fields */}
+          <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div>
+              <span className="text-[11px] text-slate-500 block uppercase font-bold">Road Issue</span>
+              <span className="font-semibold text-slate-900 capitalize text-sm">
+                {draft.analysis ? formatDamageType(draft.analysis.damage_type) : 'Pending'}
+              </span>
+            </div>
+            <div>
+              <span className="text-[11px] text-slate-500 block uppercase font-bold">Assessed Severity</span>
+              <span className="font-semibold text-slate-900 capitalize text-sm">
+                {draft.analysis ? formatSeverity(draft.analysis.severity) : 'Pending'}
+              </span>
+            </div>
+            <div>
+              <span className="text-[11px] text-slate-500 block uppercase font-bold">Suggested Channel</span>
+              <span className="font-semibold text-slate-900 truncate block">
+                {draft.routing?.status === 'routed' && draft.routing.route
+                  ? draft.routing.route.authorityName
+                  : 'Statewide Helpline / Generic'}
+              </span>
+            </div>
+            <div>
+              <span className="text-[11px] text-slate-500 block uppercase font-bold">Location</span>
+              <span className="font-semibold text-slate-900 truncate block font-mono">
+                {draft.location
+                  ? `${draft.location.latitude.toFixed(4)}°, ${draft.location.longitude.toFixed(4)}°`
+                  : 'Unrouted (No GPS)'}
+              </span>
+            </div>
           </div>
         </div>
-
-        {draft.location && (
-          <div className="text-xs text-gray-500 pt-1 border-t border-gray-100 flex items-center justify-between">
-            <span>
-              GPS: {draft.location.latitude.toFixed(6)}°, {draft.location.longitude.toFixed(6)}°
-            </span>
-            <span>Accuracy: ±{Math.round(draft.location.accuracyMeters)}m</span>
-          </div>
-        )}
       </div>
 
       {/* Complaint Editor Card */}
-      <div className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm space-y-4">
-        <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+      <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-4">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div>
-            <h2 className="text-base font-bold text-gray-900">Civic Complaint Text</h2>
-            <p className="text-xs text-gray-500">
-              You can edit any portion before copying or opening the official channel.
+            <h2 className="text-base font-bold text-slate-900">Complaint Details</h2>
+            <p className="text-xs text-slate-500">
+              Editable formal complaint draft ready for official handoff.
             </p>
           </div>
           <div className="flex items-center gap-2">
             {isEdited && (
-              <span className="text-xs text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+              <span className="text-xs font-semibold text-amber-800 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200">
                 Customized
               </span>
             )}
             <button
               type="button"
               onClick={handleCopy}
-              className="bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs font-semibold px-3 py-1.5 rounded-lg border border-gray-300 transition-colors inline-flex items-center gap-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              className="bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold px-3 py-1.5 rounded-xl border border-slate-200 transition-colors inline-flex items-center gap-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
               aria-label="Copy complaint text to clipboard"
             >
               <span>{isCopied ? '✓ Copied!' : '📋 Copy text'}</span>
@@ -244,14 +258,14 @@ export function ComplaintPage() {
 
         {/* Validation error */}
         {errorMessage && (
-          <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-xs text-red-800">
+          <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-xs text-red-900">
             ⚠ {errorMessage}
           </div>
         )}
 
-        {/* Subject field */}
+        {/* Subject input */}
         <div className="space-y-1">
-          <label htmlFor="complaint-subject" className="block text-xs font-semibold text-gray-700 uppercase">
+          <label htmlFor="complaint-subject" className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider">
             Complaint Subject <span className="text-red-500">*</span>
           </label>
           <input
@@ -259,14 +273,14 @@ export function ComplaintPage() {
             type="text"
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
-            className="w-full text-sm font-medium px-3.5 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+            className="w-full text-sm font-semibold text-slate-900 px-3.5 py-2.5 bg-slate-50/50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white transition-all"
             placeholder="Grievance subject"
           />
         </div>
 
-        {/* Body field */}
+        {/* Body textarea */}
         <div className="space-y-1">
-          <label htmlFor="complaint-body" className="block text-xs font-semibold text-gray-700 uppercase">
+          <label htmlFor="complaint-body" className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider">
             Complaint Body <span className="text-red-500">*</span>
           </label>
           <textarea
@@ -274,14 +288,14 @@ export function ComplaintPage() {
             rows={8}
             value={body}
             onChange={(e) => setBody(e.target.value)}
-            className="w-full text-sm font-mono leading-relaxed px-3.5 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+            className="w-full text-xs sm:text-sm font-mono leading-relaxed text-slate-800 px-3.5 py-2.5 bg-slate-50/50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white transition-all"
             placeholder="Official complaint description"
           />
         </div>
 
-        {/* Optional Location Note */}
+        {/* Location Landmark Note */}
         <div className="space-y-1">
-          <label htmlFor="complaint-location-note" className="block text-xs font-semibold text-gray-700 uppercase">
+          <label htmlFor="complaint-location-note" className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider">
             Additional Landmark / Location Note (Optional)
           </label>
           <input
@@ -289,18 +303,19 @@ export function ComplaintPage() {
             type="text"
             value={locationNote}
             onChange={(e) => setLocationNote(e.target.value)}
-            className="w-full text-sm px-3.5 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+            className="w-full text-xs sm:text-sm px-3.5 py-2 bg-slate-50/50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white"
             placeholder="e.g. Near Phase 7 market entry / opposite Gurudwara"
           />
         </div>
 
-        {/* Action buttons */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-gray-100">
+        {/* Action Row */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
           <button
             type="button"
             onClick={handleReset}
             disabled={!isEdited}
-            className="text-xs text-gray-600 hover:text-gray-900 disabled:opacity-40 disabled:hover:text-gray-600 font-medium py-2 px-2 focus:outline-none"
+            className="text-xs text-slate-600 hover:text-slate-900 disabled:opacity-40 font-medium py-2 px-2 focus:outline-none"
+            aria-label="Reset to generated draft"
           >
             Reset to generated draft
           </button>
@@ -309,10 +324,10 @@ export function ComplaintPage() {
             type="button"
             onClick={handleContinue}
             disabled={isSubmitting}
-            className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-6 py-2.5 rounded-lg text-sm shadow-sm inline-flex items-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 disabled:opacity-50"
+            className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-6 py-2.5 rounded-xl text-sm shadow-xs inline-flex items-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:opacity-50 transition-colors"
             aria-label="Continue to official handoff"
           >
-            <span>Continue to official handoff →</span>
+            <span>Continue to Official Handoff →</span>
           </button>
         </div>
       </div>
@@ -321,7 +336,7 @@ export function ComplaintPage() {
       <div className="flex items-center justify-between pt-2">
         <Link
           to="/routing"
-          className="text-gray-600 hover:text-gray-900 text-sm font-medium py-2 px-3 rounded hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          className="text-slate-600 hover:text-slate-900 text-xs font-semibold py-2 px-3 rounded-lg hover:bg-slate-100"
         >
           ← Back to routing
         </Link>

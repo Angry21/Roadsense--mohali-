@@ -9,8 +9,6 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { isWithinMohaliServiceArea } from '@roadsense/shared';
-
-// Import leaflet CSS and JS dynamically or safely
 import 'leaflet/dist/leaflet.css';
 
 interface MapLocationPickerProps {
@@ -20,10 +18,10 @@ interface MapLocationPickerProps {
 }
 
 const MOHALI_PRESETS = [
-  { name: 'Sector 62 (Phase 8 / City Centre)', lat: 30.7046, lng: 76.7179 },
-  { name: 'Phase 7 (Commercial Belt / Sector 61)', lat: 30.7182, lng: 76.7118 },
-  { name: 'Phase 3B2 (Main Market)', lat: 30.7208, lng: 76.7214 },
-  { name: 'Airport Road (PR-7 Mohali)', lat: 30.6653, lng: 76.7329 },
+  { name: 'Sector 62 (Phase 8)', lat: 30.7046, lng: 76.7179 },
+  { name: 'Phase 7 (Commercial)', lat: 30.7182, lng: 76.7118 },
+  { name: 'Phase 3B2 (Market)', lat: 30.7208, lng: 76.7214 },
+  { name: 'Airport Road (PR-7)', lat: 30.6653, lng: 76.7329 },
   { name: 'Industrial Area Phase 8', lat: 30.7114, lng: 76.7025 },
   { name: 'Sector 70 (Residential)', lat: 30.7011, lng: 76.7088 },
 ];
@@ -41,7 +39,6 @@ export function MapLocationPicker({
   const [selectedLng, setSelectedLng] = useState(initialLng);
   const [isLeafletReady, setIsLeafletReady] = useState(false);
 
-  // Initialize Leaflet map
   useEffect(() => {
     let isMounted = true;
 
@@ -61,7 +58,6 @@ export function MapLocationPicker({
 
         if (!isMounted || !mapContainerRef.current) return;
 
-        // Clean up previous instance if any
         if (mapInstanceRef.current) {
           mapInstanceRef.current.remove();
         }
@@ -127,11 +123,11 @@ export function MapLocationPicker({
   const isInsideMohali = isWithinMohaliServiceArea(selectedLat, selectedLng);
 
   return (
-    <div className="space-y-4">
-      {/* Mohali Sector Quick Presets */}
+    <div className="space-y-3.5">
+      {/* Quick Mohali Presets */}
       <div>
-        <label className="text-xs font-semibold text-gray-700 block mb-1.5 uppercase tracking-wide">
-          Quick Mohali Locations (Tap to Select)
+        <label className="text-[11px] font-bold text-slate-500 block mb-1.5 uppercase tracking-wider">
+          Quick Mohali Presets (Tap to Pin)
         </label>
         <div className="flex flex-wrap gap-1.5">
           {MOHALI_PRESETS.map((p) => (
@@ -139,7 +135,7 @@ export function MapLocationPicker({
               key={p.name}
               type="button"
               onClick={() => handlePresetSelect(p.lat, p.lng)}
-              className="text-xs bg-gray-100 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-300 border border-gray-200 text-gray-700 px-2.5 py-1.5 rounded-md transition-colors"
+              className="text-xs bg-slate-50 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-300 border border-slate-200 text-slate-700 px-3 py-1.5 rounded-lg transition-colors font-medium shadow-2xs"
             >
               📍 {p.name}
             </button>
@@ -148,38 +144,39 @@ export function MapLocationPicker({
       </div>
 
       {/* Map Canvas */}
-      <div className="border border-gray-300 rounded-lg overflow-hidden shadow-inner relative">
+      <div className="border border-slate-300 rounded-xl overflow-hidden shadow-xs relative">
         <div
           ref={mapContainerRef}
-          style={{ height: '260px', width: '100%', minHeight: '260px' }}
-          className="bg-gray-100 z-0"
+          style={{ height: '280px', width: '100%', minHeight: '280px' }}
+          className="bg-slate-100 z-0"
           data-testid="interactive-map-container"
         />
         {!isLeafletReady && (
-          <div className="absolute inset-0 bg-gray-50 flex items-center justify-center text-xs text-gray-500">
+          <div className="absolute inset-0 bg-slate-50 flex items-center justify-center text-xs text-slate-500 font-medium">
             <span>Loading interactive Mohali map…</span>
           </div>
         )}
       </div>
-      <p className="text-xs text-gray-500 italic">
-        💡 Tip: Tap anywhere on the map or drag the red marker to pinpoint the exact location.
+
+      <p className="text-[11px] text-slate-500 italic">
+        💡 Drag the red pin or tap anywhere on the map to pinpoint the exact road defect.
       </p>
 
-      {/* Coordinates readout and service envelope badge */}
-      <div className="bg-gray-50 p-3 rounded-lg border border-gray-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+      {/* Coordinates readout & envelope badge */}
+      <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div>
-          <span className="text-gray-500 block uppercase font-medium">Selected Pin Coordinates</span>
-          <span className="font-mono text-gray-900 font-semibold text-sm">
+          <span className="text-[11px] text-slate-500 block uppercase font-bold">Selected Pin Location</span>
+          <span className="font-mono text-slate-900 font-bold text-sm block mt-0.5">
             {selectedLat.toFixed(6)}° N, {selectedLng.toFixed(6)}° E
           </span>
         </div>
         <div>
           {isInsideMohali ? (
-            <span className="bg-emerald-100 text-emerald-800 font-semibold px-2.5 py-1 rounded-full flex items-center gap-1">
+            <span className="bg-emerald-50 text-emerald-800 font-bold px-3 py-1 rounded-full border border-emerald-200 flex items-center gap-1.5">
               ✓ Inside Mohali Service Area
             </span>
           ) : (
-            <span className="bg-amber-100 text-amber-800 font-semibold px-2.5 py-1 rounded-full flex items-center gap-1">
+            <span className="bg-amber-50 text-amber-800 font-bold px-3 py-1 rounded-full border border-amber-200 flex items-center gap-1.5">
               ⚠ Outside Mohali (Will be unrouted)
             </span>
           )}

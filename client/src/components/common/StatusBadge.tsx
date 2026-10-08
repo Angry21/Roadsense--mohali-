@@ -8,44 +8,117 @@ const STATUS_CONFIG: Record<
   ReportStatus,
   { label: string; className: string; icon: string }
 > = {
-  created: { label: 'Created', className: 'bg-gray-100 text-gray-700', icon: '○' },
-  image_ready: { label: 'Image ready', className: 'bg-blue-100 text-blue-700', icon: '📷' },
-  location_ready: { label: 'Location ready', className: 'bg-blue-100 text-blue-700', icon: '📍' },
-  analysing: { label: 'Analysing…', className: 'bg-yellow-100 text-yellow-700', icon: '⏳' },
-  analysed: { label: 'Analysed', className: 'bg-green-100 text-green-700', icon: '✓' },
-  routing: { label: 'Routing…', className: 'bg-yellow-100 text-yellow-700', icon: '⏳' },
-  routed: { label: 'Routed', className: 'bg-green-100 text-green-700', icon: '✓' },
-  duplicate_check: { label: 'Checking duplicates…', className: 'bg-yellow-100 text-yellow-700', icon: '⏳' },
-  complaint_ready: { label: 'Complaint ready', className: 'bg-green-100 text-green-700', icon: '📄' },
-  review: { label: 'In review', className: 'bg-blue-100 text-blue-700', icon: '👁' },
-  handoff_opened: { label: 'Channel opened', className: 'bg-blue-100 text-blue-700', icon: '↗' },
-  submitted_by_user: { label: 'Submitted', className: 'bg-green-100 text-green-700', icon: '✓' },
-  reference_recorded: { label: 'Reference recorded', className: 'bg-green-200 text-green-800', icon: '🔖' },
-  needs_review: { label: 'Needs review', className: 'bg-orange-100 text-orange-700', icon: '⚠' },
-  unrouted: { label: 'Unrouted', className: 'bg-red-100 text-red-700', icon: '⚠' },
-  duplicate: { label: 'Possible duplicate', className: 'bg-orange-100 text-orange-700', icon: '⚠' },
-  cancelled: { label: 'Cancelled', className: 'bg-gray-100 text-gray-500', icon: '✕' },
-  failed: { label: 'Failed', className: 'bg-red-100 text-red-700', icon: '✕' },
+  created: {
+    label: 'Draft',
+    className: 'bg-slate-100 text-slate-700 border border-slate-200',
+    icon: '○',
+  },
+  image_ready: {
+    label: 'Photo Ready',
+    className: 'bg-blue-50 text-blue-700 border border-blue-200',
+    icon: '📷',
+  },
+  location_ready: {
+    label: 'Location Ready',
+    className: 'bg-blue-50 text-blue-700 border border-blue-200',
+    icon: '📍',
+  },
+  analysing: {
+    label: 'Analyzing Road…',
+    className: 'bg-amber-50 text-amber-800 border border-amber-200 animate-pulse',
+    icon: '⏳',
+  },
+  analysed: {
+    label: 'Analyzed',
+    className: 'bg-emerald-50 text-emerald-700 border border-emerald-200',
+    icon: '✓',
+  },
+  routing: {
+    label: 'Routing Channel…',
+    className: 'bg-amber-50 text-amber-800 border border-amber-200 animate-pulse',
+    icon: '⏳',
+  },
+  routed: {
+    label: 'Routed',
+    className: 'bg-emerald-50 text-emerald-800 border border-emerald-200',
+    icon: '✓',
+  },
+  duplicate_check: {
+    label: 'Checking Duplicates…',
+    className: 'bg-amber-50 text-amber-800 border border-amber-200',
+    icon: '⏳',
+  },
+  complaint_ready: {
+    label: 'Complaint Ready',
+    className: 'bg-blue-50 text-blue-800 border border-blue-200',
+    icon: '📄',
+  },
+  review: {
+    label: 'In Review',
+    className: 'bg-indigo-50 text-indigo-700 border border-indigo-200',
+    icon: '👁',
+  },
+  handoff_opened: {
+    label: 'Channel Opened',
+    className: 'bg-blue-50 text-blue-800 border border-blue-200',
+    icon: '↗',
+  },
+  submitted_by_user: {
+    label: 'Submitted by Citizen',
+    className: 'bg-emerald-50 text-emerald-800 border border-emerald-300 font-semibold',
+    icon: '✓',
+  },
+  reference_recorded: {
+    label: 'Reference Recorded',
+    className: 'bg-purple-50 text-purple-800 border border-purple-200 font-semibold',
+    icon: '🔖',
+  },
+  needs_review: {
+    label: 'Needs Review',
+    className: 'bg-amber-50 text-amber-800 border border-amber-300',
+    icon: '⚠',
+  },
+  unrouted: {
+    label: 'Unrouted',
+    className: 'bg-slate-100 text-slate-700 border border-slate-300',
+    icon: 'ℹ',
+  },
+  duplicate: {
+    label: 'Possible Duplicate',
+    className: 'bg-amber-50 text-amber-800 border border-amber-300',
+    icon: '⚠',
+  },
+  cancelled: {
+    label: 'Cancelled',
+    className: 'bg-slate-100 text-slate-500 border border-slate-200',
+    icon: '✕',
+  },
+  failed: {
+    label: 'Failed',
+    className: 'bg-red-50 text-red-700 border border-red-200',
+    icon: '✕',
+  },
 };
 
 /**
- * StatusBadge displays a report's lifecycle status as a coloured pill.
- * Each status maps to a text label, icon, and accessible aria-label.
+ * StatusBadge displays a report's lifecycle status as a polished civic chip.
  */
 export function StatusBadge({ status }: StatusBadgeProps) {
   const config = STATUS_CONFIG[status] ?? {
     label: status,
-    className: 'bg-gray-100 text-gray-700',
+    className: 'bg-slate-100 text-slate-700 border border-slate-200',
     icon: '?',
   };
 
   return (
     <span
-      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${config.className}`}
+      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium tracking-tight ${config.className}`}
       aria-label={`Status: ${config.label}`}
     >
-      <span aria-hidden="true">{config.icon}</span>
-      {config.label}
+      <span aria-hidden="true" className="text-[11px] font-bold">
+        {config.icon}
+      </span>
+      <span>{config.label}</span>
     </span>
   );
 }

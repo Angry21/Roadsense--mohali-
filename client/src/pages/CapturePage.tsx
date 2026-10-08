@@ -1,5 +1,5 @@
 /**
- * CapturePage – Milestone 2.
+ * CapturePage – Redesigned for mobile-first evidence capture.
  *
  * CRITICAL FULL-FRAME INVARIANT:
  * The image captured and selected here represents the COMPLETE camera frame.
@@ -15,6 +15,7 @@ import { parseExifGps, type LocationEvidence } from '@roadsense/shared';
 import { useReport } from '../context/ReportContext';
 import { validateImage, formatBytes } from '../utils/imageValidation';
 import { StatusBadge } from '../components/common/StatusBadge';
+import { WorkflowStepper } from '../components/common/WorkflowStepper';
 
 export function CapturePage() {
   const navigate = useNavigate();
@@ -63,7 +64,7 @@ export function CapturePage() {
       setValidationError(result.message);
     }
 
-    // Reset input value so selecting the same file again triggers onChange
+    // Reset input value so re-selecting the same file triggers onChange
     event.target.value = '';
   };
 
@@ -80,34 +81,39 @@ export function CapturePage() {
 
   return (
     <div className="space-y-6 max-w-2xl mx-auto">
-      {/* Header and status */}
+      {/* Workflow Stepper */}
+      <WorkflowStepper currentStep="photo" />
+
+      {/* Screen Heading */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Capture road photo</h1>
-          <p className="text-sm text-gray-600 mt-0.5">
-            Step 1 · Full camera frame is preserved for evidence
+          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+            Capture road photo: damage evidence
+          </h1>
+          <p className="text-sm text-slate-600 mt-0.5">
+            Take or upload a clear photo showing the road and surrounding context.
           </p>
         </div>
         <StatusBadge status={draft.status} />
       </div>
 
-      {/* Validation Error banner */}
+      {/* Validation Error Banner */}
       {validationError && (
         <div
           role="alert"
-          className="bg-red-50 border border-red-300 rounded-lg p-4 text-sm text-red-800 flex items-start gap-2"
+          className="bg-red-50 border border-red-200 rounded-xl p-4 text-sm text-red-900 flex items-start gap-2.5"
         >
-          <span className="text-red-600 font-bold" aria-hidden="true">
+          <span className="text-red-600 font-bold text-base" aria-hidden="true">
             ✕
           </span>
           <div>
             <p className="font-semibold">Unable to use photo</p>
-            <p className="mt-0.5">{validationError}</p>
+            <p className="mt-0.5 text-xs text-red-800">{validationError}</p>
           </div>
         </div>
       )}
 
-      {/* Hidden file inputs: one for standard picker, one with camera capture attribute */}
+      {/* Hidden file inputs */}
       <input
         ref={fileInputRef}
         type="file"
@@ -115,7 +121,7 @@ export function CapturePage() {
         onChange={handleFileChange}
         className="sr-only"
         id="file-upload-input"
-        aria-label="Upload road damage image from device"
+        aria-label="Upload photo from device gallery or files"
       />
       <input
         ref={cameraInputRef}
@@ -125,33 +131,32 @@ export function CapturePage() {
         onChange={handleFileChange}
         className="sr-only"
         id="camera-capture-input"
-        aria-label="Take road damage photo with device camera"
+        aria-label="Take photo using camera"
       />
 
-      {/* Main capture area / preview */}
+      {/* Upload State / Empty State */}
       {!previewUrl ? (
-        <div className="border-2 border-dashed border-gray-300 rounded-xl p-8 text-center bg-white space-y-5 hover:border-blue-400 transition-colors">
-          <div className="w-16 h-16 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center text-3xl mx-auto">
+        <div className="border-2 border-dashed border-slate-300 rounded-2xl p-8 sm:p-12 text-center bg-white space-y-6 hover:border-blue-400 transition-colors shadow-xs">
+          <div className="w-16 h-16 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center text-3xl mx-auto shadow-xs">
             📷
           </div>
 
-          <div className="space-y-1">
-            <h2 className="text-lg font-semibold text-gray-800">
+          <div className="space-y-1.5">
+            <h2 className="text-lg font-bold text-slate-900">
               Provide a clear photo of the road damage
             </h2>
-            <p className="text-sm text-gray-500 max-w-md mx-auto">
-              Please include the surrounding road surface for context. The complete
-              camera frame is sent to ensure accurate assessment.
+            <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto leading-relaxed">
+              Please include the surrounding road surface for context. The complete camera frame is preserved to provide admissible municipal evidence.
             </p>
           </div>
 
-          {/* Action buttons for mobile camera vs gallery upload */}
+          {/* Action buttons */}
           <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
             <button
               type="button"
               disabled={isValidating}
               onClick={() => cameraInputRef.current?.click()}
-              className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-medium px-5 py-2.5 rounded-lg text-sm shadow-sm flex items-center justify-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
+              className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold px-6 py-3 rounded-xl text-sm shadow-xs flex items-center justify-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 transition-colors"
               aria-label="Take photo using camera"
             >
               <span>📸</span>
@@ -162,7 +167,7 @@ export function CapturePage() {
               type="button"
               disabled={isValidating}
               onClick={() => fileInputRef.current?.click()}
-              className="bg-gray-100 hover:bg-gray-200 disabled:opacity-50 text-gray-800 font-medium px-5 py-2.5 rounded-lg text-sm border border-gray-300 flex items-center justify-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
+              className="bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 font-semibold px-6 py-3 rounded-xl text-sm border border-slate-300 shadow-xs flex items-center justify-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 transition-colors"
               aria-label="Upload photo from device gallery or files"
             >
               <span>📁</span>
@@ -170,78 +175,77 @@ export function CapturePage() {
             </button>
           </div>
 
-          <p className="text-xs text-gray-400 pt-2">
-            Supported: JPEG, PNG, WebP · Up to 10 MB
+          <p className="text-xs text-slate-400 pt-1">
+            JPEG, PNG, WebP · Up to 10 MB · Uncropped full-frame capture
           </p>
 
           {isValidating && (
-            <p className="text-sm text-blue-600 font-medium animate-pulse">
-              Validating image integrity…
+            <p className="text-xs text-blue-600 font-semibold animate-pulse">
+              Validating photo integrity…
             </p>
           )}
         </div>
       ) : (
-        <div className="bg-white border border-gray-200 rounded-xl p-5 space-y-4 shadow-sm">
-          {/* Complete Full-Frame Preview */}
-          <div className="relative bg-gray-950 rounded-lg overflow-hidden flex items-center justify-center min-h-[260px] max-h-[460px]">
+        /* Image Selected State */
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
+          {/* Visual Focus: Full-Frame Preview */}
+          <div className="relative bg-slate-950 rounded-xl overflow-hidden flex items-center justify-center min-h-[280px] max-h-[480px] border border-slate-900">
             <img
               src={previewUrl}
               alt="Captured road photo full-frame preview"
-              className="w-full h-auto max-h-[460px] object-contain"
+              className="w-full h-auto max-h-[480px] object-contain"
               data-testid="evidence-image-preview"
             />
-            <div className="absolute top-2 left-2 bg-black/70 backdrop-blur text-white text-xs px-2.5 py-1 rounded">
-              Full-frame evidence
+            <div className="absolute top-3 left-3 bg-slate-900/80 backdrop-blur-sm text-white text-[11px] font-semibold px-2.5 py-1 rounded-md border border-white/10">
+              Full-frame evidence (Uncropped)
             </div>
           </div>
 
-          {/* Evidence metadata */}
+          {/* Compact Evidence Metadata */}
           {draft.image && (
             <div
-              className="grid grid-cols-2 sm:grid-cols-3 gap-2 bg-gray-50 rounded-lg p-3 text-xs text-gray-600"
+              className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-slate-600 font-medium"
               aria-label="Image metadata"
             >
-              <div>
-                <span className="font-semibold text-gray-700 block">Dimensions</span>
-                <span>
-                  {draft.image.width} × {draft.image.height} px
-                </span>
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-slate-800">{draft.image.fileName}</span>
               </div>
-              <div>
-                <span className="font-semibold text-gray-700 block">File size</span>
+              <div className="flex items-center gap-4 text-slate-500 font-mono">
+                <span>{draft.image.width} × {draft.image.height} px</span>
                 <span>{formatBytes(draft.image.sizeBytes)}</span>
-              </div>
-              <div>
-                <span className="font-semibold text-gray-700 block">Format</span>
-                <span className="uppercase">{draft.image.mimeType.replace('image/', '')}</span>
+                <span className="uppercase font-sans font-bold text-slate-700 bg-white px-2 py-0.5 rounded border border-slate-200">
+                  {draft.image.mimeType.replace('image/', '')}
+                </span>
               </div>
             </div>
           )}
 
-          {/* EXIF GPS status indicator */}
+          {/* GPS Status Indicator */}
           {draft.image && (
             draft.location?.source === 'exif' ? (
-              <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-2.5 text-xs text-emerald-800 flex items-center gap-2">
-                <span className="text-sm">📍</span>
-                <span>
-                  <strong>Photo GPS detected:</strong> {draft.location.latitude.toFixed(4)}°, {draft.location.longitude.toFixed(4)}°
+              <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs text-emerald-900 flex items-center gap-2">
+                <span className="text-base" aria-hidden="true">✓</span>
+                <span className="font-medium">
+                  <strong>Location found in photo:</strong> {draft.location.latitude.toFixed(6)}°, {draft.location.longitude.toFixed(6)}°
                   {draft.location.altitudeMeters ? ` · Alt: ${draft.location.altitudeMeters}m` : ''}
                 </span>
               </div>
             ) : (
-              <div className="bg-blue-50 border border-blue-200 rounded-lg p-2.5 text-xs text-blue-800 flex items-center gap-2">
-                <span className="text-sm">ℹ️</span>
-                <span>No GPS metadata in photo · Location will be resolved in next step</span>
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-slate-700 flex items-center gap-2">
+                <span className="text-base" aria-hidden="true">📍</span>
+                <span>
+                  <strong>Photo location not available.</strong> You can add the location after analyzing the image.
+                </span>
               </div>
             )
           )}
 
-          {/* Retake / Remove buttons */}
-          <div className="flex items-center justify-between pt-1 border-t border-gray-100">
+          {/* Action Row */}
+          <div className="flex items-center justify-between pt-2 border-t border-slate-100">
             <button
               type="button"
               onClick={handleRemove}
-              className="text-red-600 hover:text-red-800 text-sm font-medium py-1.5 px-3 rounded hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+              className="text-red-600 hover:text-red-800 text-xs font-semibold py-1.5 px-2.5 rounded-lg hover:bg-red-50 focus:outline-none"
               aria-label="Remove selected photo"
             >
               ✕ Remove photo
@@ -250,7 +254,7 @@ export function CapturePage() {
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="text-gray-700 hover:text-gray-900 text-sm font-medium py-1.5 px-3 rounded hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              className="text-slate-600 hover:text-slate-900 text-xs font-semibold py-1.5 px-2.5 rounded-lg hover:bg-slate-100 focus:outline-none"
               aria-label="Replace photo with a different one"
             >
               🔄 Change photo
@@ -259,11 +263,11 @@ export function CapturePage() {
         </div>
       )}
 
-      {/* Navigation buttons */}
-      <div className="flex items-center justify-between pt-4">
+      {/* Navigation Buttons */}
+      <div className="flex items-center justify-between pt-2">
         <Link
           to="/"
-          className="text-gray-600 hover:text-gray-900 text-sm font-medium py-2 px-3 rounded hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          className="text-slate-600 hover:text-slate-900 text-xs font-semibold py-2 px-3 rounded-lg hover:bg-slate-100 focus:outline-none"
         >
           ← Back to home
         </Link>
@@ -272,10 +276,10 @@ export function CapturePage() {
           type="button"
           disabled={!previewUrl || !draft.image}
           onClick={handleContinue}
-          className="bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold px-6 py-2.5 rounded-lg text-sm shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
+          className="bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold px-6 py-2.5 rounded-xl text-sm shadow-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           aria-label="Continue to location step"
         >
-          Analyze road damage →
+          Analyze Road Damage →
         </button>
       </div>
     </div>

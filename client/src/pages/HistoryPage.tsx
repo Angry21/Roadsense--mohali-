@@ -1,5 +1,5 @@
 /**
- * HistoryPage (My Reports) – Milestone 5.
+ * HistoryPage (My Reports) – Redesigned as a modern civic dashboard.
  *
  * Displays locally persisted reports associated with the current installation.
  *
@@ -52,14 +52,14 @@ export function HistoryPage() {
       {/* Page Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">My reports</h1>
-          <p className="text-sm text-gray-600 mt-0.5">
+          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">My reports</h1>
+          <p className="text-sm text-slate-600 mt-0.5">
             Local reports saved on this device installation
           </p>
         </div>
         <Link
           to="/capture"
-          className="bg-blue-600 hover:bg-blue-700 text-white font-medium px-4 py-2 rounded-lg text-sm shadow-sm inline-flex items-center gap-1.5"
+          className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-4 py-2 rounded-xl text-sm shadow-xs inline-flex items-center gap-1.5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           aria-label="Start new report"
         >
           <span>+</span>
@@ -72,29 +72,29 @@ export function HistoryPage() {
         <div
           role="status"
           aria-live="polite"
-          className="bg-white border border-gray-200 rounded-xl p-10 text-center space-y-3 shadow-sm"
+          className="bg-white border border-slate-200 rounded-2xl p-12 text-center space-y-3 shadow-xs"
         >
           <div className="w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-sm text-gray-600 font-medium">Loading your report history…</p>
+          <p className="text-sm text-slate-600 font-semibold">Loading your report history…</p>
         </div>
       )}
 
       {/* Error state */}
       {!isLoading && errorMessage && (
-        <div className="bg-red-50 border border-red-200 rounded-xl p-5 text-sm text-red-900 space-y-3">
-          <div className="flex items-start gap-2">
-            <span className="text-red-600 font-bold" aria-hidden="true">
+        <div className="bg-red-50 border border-red-200 rounded-2xl p-5 text-sm text-red-900 space-y-3">
+          <div className="flex items-start gap-2.5">
+            <span className="text-red-600 font-bold text-base" aria-hidden="true">
               ⚠
             </span>
             <div>
-              <p className="font-semibold">Unable to load report history</p>
-              <p className="mt-0.5">{errorMessage}</p>
+              <p className="font-bold">Unable to load report history</p>
+              <p className="mt-0.5 text-xs text-red-800">{errorMessage}</p>
             </div>
           </div>
           <button
             type="button"
             onClick={fetchReports}
-            className="bg-red-600 hover:bg-red-700 text-white font-medium px-4 py-1.5 rounded-lg text-xs"
+            className="bg-red-600 hover:bg-red-700 text-white font-semibold px-4 py-2 rounded-xl text-xs"
           >
             Retry
           </button>
@@ -103,19 +103,19 @@ export function HistoryPage() {
 
       {/* Empty state */}
       {!isLoading && !errorMessage && reports.length === 0 && (
-        <div className="bg-white border border-gray-200 rounded-xl p-12 text-center space-y-4 shadow-sm">
-          <span className="text-5xl block" aria-hidden="true">
+        <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center space-y-4 shadow-xs">
+          <div className="w-16 h-16 bg-slate-50 text-slate-400 rounded-2xl flex items-center justify-center text-3xl mx-auto border border-slate-100">
             📋
-          </span>
+          </div>
           <div className="space-y-1">
-            <h2 className="text-lg font-bold text-gray-800">No reports found</h2>
-            <p className="text-sm text-gray-500 max-w-sm mx-auto">
+            <h2 className="text-lg font-bold text-slate-900">No reports found</h2>
+            <p className="text-xs sm:text-sm text-slate-500 max-w-sm mx-auto">
               You haven't saved any road damage reports from this device yet.
             </p>
           </div>
           <Link
             to="/capture"
-            className="inline-block bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-2.5 rounded-lg text-sm shadow-sm"
+            className="inline-block bg-blue-600 hover:bg-blue-700 text-white font-semibold px-6 py-2.5 rounded-xl text-sm shadow-xs transition-colors"
           >
             Start a new report
           </Link>
@@ -135,19 +135,22 @@ export function HistoryPage() {
             return (
               <div
                 key={report.reportId}
-                className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm space-y-3 hover:border-gray-300 transition-colors"
+                className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4 hover:border-slate-300 transition-colors"
               >
                 {/* Header row */}
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                   <div>
-                    <span className="font-mono text-sm font-bold text-gray-900 block">
+                    <span className="font-mono text-sm font-bold text-slate-900 block">
                       {report.reportId}
                     </span>
-                    <span className="text-xs text-gray-500">{createdDateFormatted}</span>
+                    <span className="text-xs text-slate-400">{createdDateFormatted}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     {report.submission?.referenceId && (
-                      <span className="font-mono text-xs bg-purple-50 text-purple-700 px-2 py-0.5 rounded border border-purple-200 font-semibold" title="Official Reference ID">
+                      <span
+                        className="font-mono text-xs bg-purple-50 text-purple-800 px-2.5 py-0.5 rounded-full border border-purple-200 font-bold"
+                        title="Official Reference ID"
+                      >
                         Ref: {report.submission.referenceId}
                       </span>
                     )}
@@ -155,10 +158,10 @@ export function HistoryPage() {
                   </div>
                 </div>
 
-                {/* Duplicate alert if possible duplicate */}
+                {/* Duplicate alert banner */}
                 {report.duplicate?.isPossibleDuplicate && (
-                  <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-900 space-y-1">
-                    <div className="flex items-center gap-1.5 font-bold">
+                  <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-950 space-y-1">
+                    <div className="flex items-center gap-1.5 font-bold text-amber-900">
                       <span aria-hidden="true">⚠</span>
                       <span>Possible duplicate detected</span>
                     </div>
@@ -173,39 +176,39 @@ export function HistoryPage() {
                   </div>
                 )}
 
-                {/* Damage & Location summary */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm pt-1">
+                {/* Grid summary */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
                   <div>
-                    <span className="text-xs text-gray-500 block">Damage Type</span>
-                    <span className="font-medium capitalize text-gray-900">
+                    <span className="text-[11px] text-slate-500 block uppercase font-bold">Damage Type</span>
+                    <span className="font-semibold capitalize text-slate-900 text-sm mt-0.5 block">
                       {report.ai.damageType ? report.ai.damageType.replace(/_/g, ' ') : 'None detected'}
                     </span>
                   </div>
 
                   <div>
-                    <span className="text-xs text-gray-500 block">Assessed Severity</span>
-                    <span className="font-medium capitalize text-gray-900">
+                    <span className="text-[11px] text-slate-500 block uppercase font-bold">Assessed Severity</span>
+                    <span className="font-semibold capitalize text-slate-900 text-sm mt-0.5 block">
                       {report.ai.severity || 'Unknown'}
                     </span>
                   </div>
 
-                  <div>
-                    <span className="text-xs text-gray-500 block">Suggested Channel</span>
-                    <span className="font-medium text-gray-900 truncate block">
+                  <div className="col-span-2 sm:col-span-1">
+                    <span className="text-[11px] text-slate-500 block uppercase font-bold">Suggested Channel</span>
+                    <span className="font-semibold text-slate-900 truncate block text-sm mt-0.5">
                       {report.suggestedAuthorityName || (report.routingStatus === 'unrouted' ? 'Unrouted (Statewide fallback)' : 'Pending')}
                     </span>
                   </div>
                 </div>
 
-                {/* Complaint subject snippet if available */}
+                {/* Complaint subject snippet */}
                 {report.complaint?.subject && (
-                  <div className="text-xs bg-gray-50 p-2.5 rounded-lg border border-gray-100 text-gray-700">
-                    <span className="font-semibold text-gray-900">Complaint:</span> {report.complaint.subject}
+                  <div className="text-xs bg-slate-50 p-3 rounded-xl border border-slate-200 text-slate-700">
+                    <span className="font-bold text-slate-900">Complaint:</span> {report.complaint.subject}
                   </div>
                 )}
 
-                {/* Location indicator */}
-                <div className="text-xs text-gray-500 flex items-center justify-between pt-1">
+                {/* Location indicator & Toggle */}
+                <div className="text-xs text-slate-500 flex items-center justify-between pt-1">
                   <span>
                     Location:{' '}
                     {report.location
@@ -216,7 +219,7 @@ export function HistoryPage() {
                   <button
                     type="button"
                     onClick={() => toggleExpand(report.reportId)}
-                    className="text-blue-600 hover:text-blue-800 font-medium text-xs focus:outline-none"
+                    className="text-blue-600 hover:text-blue-800 font-semibold text-xs focus:outline-none"
                     aria-expanded={isExpanded}
                   >
                     {isExpanded ? 'Hide details ▲' : 'Show details ▼'}
@@ -225,40 +228,40 @@ export function HistoryPage() {
 
                 {/* Expanded Details Accordion */}
                 {isExpanded && (
-                  <div className="border-t border-gray-100 pt-3 text-xs text-gray-700 space-y-2.5 bg-gray-50 -mx-5 -mb-5 p-5 rounded-b-xl">
+                  <div className="border-t border-slate-100 pt-3 text-xs text-slate-700 space-y-3 bg-slate-50/70 -mx-5 -mb-5 p-5 rounded-b-2xl">
                     <div>
-                      <span className="font-semibold text-gray-900 block">AI Vision Description:</span>
-                      <p className="mt-0.5">{report.ai.description}</p>
+                      <span className="font-bold text-slate-900 block">AI Vision Description:</span>
+                      <p className="mt-0.5 leading-relaxed">{report.ai.description}</p>
                     </div>
 
                     {report.complaint?.body && (
                       <div>
-                        <span className="font-semibold text-gray-900 block">Full Complaint Body:</span>
-                        <p className="mt-0.5 font-mono whitespace-pre-wrap bg-white p-2.5 rounded border border-gray-200">
+                        <span className="font-bold text-slate-900 block">Full Complaint Body:</span>
+                        <p className="mt-1 font-mono text-[11px] leading-relaxed whitespace-pre-wrap bg-white p-3 rounded-xl border border-slate-200">
                           {report.complaint.body}
                         </p>
                       </div>
                     )}
 
                     {report.submission && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 bg-white p-2.5 rounded border border-gray-200">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 bg-white p-3 rounded-xl border border-slate-200">
                         <div>
-                          <span className="text-gray-500">Citizen Submission:</span>{' '}
-                          <span className="font-semibold text-gray-900">
+                          <span className="text-slate-500">Citizen Submission:</span>{' '}
+                          <span className="font-bold text-slate-900">
                             {report.submission.submissionConfirmedByUser ? 'Confirmed submitted' : 'Pending submission'}
                           </span>
                         </div>
                         {report.submission.submissionMethod && (
                           <div>
-                            <span className="text-gray-500">Channel Method:</span>{' '}
-                            <span className="font-semibold capitalize text-gray-900">
+                            <span className="text-slate-500">Channel Method:</span>{' '}
+                            <span className="font-bold capitalize text-slate-900">
                               {report.submission.submissionMethod}
                             </span>
                           </div>
                         )}
                         {report.submission.referenceId && (
                           <div className="sm:col-span-2">
-                            <span className="text-gray-500">Official Tracking ID:</span>{' '}
+                            <span className="text-slate-500">Official Tracking ID:</span>{' '}
                             <span className="font-mono font-bold text-purple-700">
                               {report.submission.referenceId}
                             </span>
@@ -268,10 +271,9 @@ export function HistoryPage() {
                     )}
 
                     <div>
-                      <span className="font-semibold text-gray-900 block">Routing Limitation:</span>
-                      <p className="mt-0.5 text-gray-600 italic">
-                        This suggestion does not prove exact road ownership. Road responsibility may
-                        belong to Municipal Corporation, PWD, GMADA, NHAI, or private entities.
+                      <span className="font-bold text-slate-900 block">Routing Limitation:</span>
+                      <p className="mt-0.5 text-slate-500 italic">
+                        This suggestion does not prove exact road ownership. Road responsibility may belong to Municipal Corporation, PWD, GMADA, NHAI, or private entities.
                       </p>
                     </div>
                   </div>
