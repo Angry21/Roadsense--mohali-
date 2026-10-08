@@ -8,7 +8,7 @@ describe('LocalYOLOProvider Integration Test', () => {
 
   it('initializes with correct name and model', () => {
     expect(provider.name).toBe('local-yolo');
-    expect(provider.model).toBe('yolov8-pothole-finetuned');
+    expect(provider.model).toBe('pothole_yolov8.pt');
   });
 
   it('runs real local YOLOv8 inference on test pothole image', async () => {
@@ -35,6 +35,6 @@ describe('LocalYOLOProvider Integration Test', () => {
     expect(result.analysis.boxes![0].class).toBe('pothole');
     expect(result.analysis.boxes![0].confidence).toBeGreaterThan(0.5);
     expect(result.meta.provider).toBe('local-yolo');
-    expect(result.meta.model).toBe('yolov8-pothole-finetuned');
+    expect(result.meta.model).toBe('pothole_yolov8.pt');
   }, 25000); // 25s timeout for CPU inference
 });

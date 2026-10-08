@@ -186,9 +186,11 @@ export function HistoryPage() {
                   </div>
 
                   <div>
-                    <span className="text-[11px] text-slate-500 block uppercase font-bold">Assessed Severity</span>
+                    <span className="text-[11px] text-slate-500 block uppercase font-bold">Detection Confidence</span>
                     <span className="font-semibold capitalize text-slate-900 text-sm mt-0.5 block">
-                      {report.ai.severity || 'Unknown'}
+                      {report.ai.modelConfidence != null
+                        ? `${(report.ai.modelConfidence * 100).toFixed(1)}%`
+                        : report.ai.severity || 'Detected'}
                     </span>
                   </div>
 
@@ -204,6 +206,28 @@ export function HistoryPage() {
                 {report.complaint?.subject && (
                   <div className="text-xs bg-slate-50 p-3 rounded-xl border border-slate-200 text-slate-700">
                     <span className="font-bold text-slate-900">Complaint:</span> {report.complaint.subject}
+                  </div>
+                )}
+
+                {/* Email dispatch & authority response badge */}
+                {report.emailTrace && (
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    {report.emailTrace.status === 'AUTHORITY_RESPONSE_RECEIVED' ? (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold bg-indigo-50 text-indigo-800 px-3 py-1 rounded-full border border-indigo-200">
+                        <span>🏛</span>
+                        <span>Authority response received</span>
+                      </span>
+                    ) : report.emailTrace.status === 'EMAIL_SENT' ? (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold bg-blue-50 text-blue-800 px-3 py-1 rounded-full border border-blue-200">
+                        <span>✉</span>
+                        <span>Dispatched to authority (Awaiting response)</span>
+                      </span>
+                    ) : report.emailTrace.status === 'EMAIL_FAILED' ? (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold bg-red-50 text-red-800 px-3 py-1 rounded-full border border-red-200">
+                        <span>⚠</span>
+                        <span>Email delivery failed</span>
+                      </span>
+                    ) : null}
                   </div>
                 )}
 
@@ -240,6 +264,68 @@ export function HistoryPage() {
                         <p className="mt-1 font-mono text-[11px] leading-relaxed whitespace-pre-wrap bg-white p-3 rounded-xl border border-slate-200">
                           {report.complaint.body}
                         </p>
+                      </div>
+                    )}
+
+                    {/* Email Trace Details */}
+                    {report.emailTrace && (
+                      <div className="space-y-2.5 bg-white p-3.5 rounded-xl border border-slate-200">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-slate-900 block">Email Grievance Dispatch</span>
+                          <span className="text-[10px] font-mono text-slate-400">
+                            Provider: {report.emailTrace.provider || 'default'}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                          <div>
+                            <span className="text-slate-500">Authority Recipient:</span>{' '}
+                            <span className="font-mono text-slate-900 font-bold">
+                              {report.emailTrace.recipient || 'N/A'}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-500">Dispatch Status:</span>{' '}
+                            <span className="font-semibold text-slate-900">{report.emailTrace.status}</span>
+                          </div>
+                          {report.emailTrace.emailThreadId && (
+                            <div className="sm:col-span-2">
+                              <span className="text-slate-500">Thread Reference:</span>{' '}
+                              <span className="font-mono text-slate-900">{report.emailTrace.emailThreadId}</span>
+                            </div>
+                          )}
+                          {report.emailTrace.sendReporterCopy && report.emailTrace.reporterEmail && (
+                            <div className="sm:col-span-2">
+                              <span className="text-slate-500">Citizen Copy:</span>{' '}
+                              <span className="font-mono text-slate-900">{report.emailTrace.reporterEmail}</span>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Authority Response if present */}
+                        {report.emailTrace.authorityResponse && (
+                          <div className="mt-3 p-3 bg-indigo-50/70 border border-indigo-200 rounded-lg space-y-1.5">
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold text-indigo-900">
+                                🏛 Inbound Authority Response
+                              </span>
+                              <span className="text-[10px] text-indigo-700 font-semibold">
+                                {new Date(report.emailTrace.authorityResponse.receivedAt).toLocaleString('en-IN', {
+                                  dateStyle: 'medium',
+                                  timeStyle: 'short',
+                                })}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-indigo-950 font-semibold">
+                              From: {report.emailTrace.authorityResponse.sender}
+                            </div>
+                            <div className="text-[11px] text-slate-600">
+                              Subject: {report.emailTrace.authorityResponse.subject}
+                            </div>
+                            <div className="mt-1 bg-white p-2.5 rounded border border-indigo-100 font-mono text-[11px] text-slate-800 whitespace-pre-wrap leading-relaxed">
+                              {report.emailTrace.authorityResponse.body}
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
 

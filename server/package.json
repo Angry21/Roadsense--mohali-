@@ -5,7 +5,7 @@
   "description": "RoadSense – Mohali API server (Node.js + Express + TypeScript)",
   "main": "dist/index.js",
   "scripts": {
-    "dev": "ts-node-dev --respawn --transpile-only --exit-child src/index.ts",
+    "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
@@ -16,11 +16,13 @@
   },
   "dependencies": {
     "@roadsense/shared": "*",
+    "@types/nodemailer": "^8.0.2",
     "cors": "^2.8.5",
     "express": "^4.19.2",
     "helmet": "^7.1.0",
     "mongoose": "^9.11.0",
     "multer": "^1.4.5-lts.1",
+    "nodemailer": "^10.0.16",
     "uuid": "^10.0.0",
     "zod": "^3.23.8"
   },
@@ -36,6 +38,7 @@
     "eslint": "^9.0.0",
     "supertest": "^7.0.0",
     "ts-node-dev": "^2.0.0",
+    "tsx": "^4.19.2",
     "typescript": "^5.5.4",
     "vitest": "^2.0.5"
   }

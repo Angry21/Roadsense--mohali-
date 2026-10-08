@@ -115,7 +115,7 @@ describe('ComplaintPage Component', () => {
     expect(screen.getByRole('heading', { name: /complaint draft/i })).toBeInTheDocument();
 
     const subjectInput = screen.getByLabelText(/complaint subject/i) as HTMLInputElement;
-    expect(subjectInput.value).toBe('Road Damage Complaint – Pothole');
+    expect(subjectInput.value).toBe('Road damage report — RS-MHL-2026-001');
 
     const bodyInput = screen.getByLabelText(/complaint body/i) as HTMLTextAreaElement;
     expect(bodyInput.value).toContain('Municipal Corporation SAS Nagar (Mohali)');
@@ -152,7 +152,7 @@ describe('ComplaintPage Component', () => {
     const resetButton = screen.getByRole('button', { name: /reset to generated draft/i });
     fireEvent.click(resetButton);
 
-    expect(subjectInput.value).toContain('Pothole');
+    expect(subjectInput.value).toContain('Road damage report');
   });
 
   it('copies complaint text to clipboard with user feedback', async () => {
@@ -197,7 +197,7 @@ describe('ComplaintPage Component', () => {
         expect.objectContaining({
           status: 'review',
           complaint: expect.objectContaining({
-            subject: expect.stringContaining('Pothole'),
+            subject: expect.stringContaining('Road damage report'),
           }),
         })
       );

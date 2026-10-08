@@ -32,12 +32,16 @@ import { createAppError } from '../middleware/errorHandler.js';
 
 /**
  * Generate a unique, non-sequential application report ID.
- * Format: RS-MHL-<timestamp36>-<randomHex>
+ * Format (Phase 4): RS-MHL-YYYYMMDD-XXXXX
  */
 export function generateReportId(): string {
-  const timePart = Date.now().toString(36).toUpperCase();
+  const now = new Date();
+  const year = now.getUTCFullYear();
+  const month = String(now.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(now.getUTCDate()).padStart(2, '0');
+  const dateStr = `${year}${month}${day}`;
   const randPart = crypto.randomBytes(3).toString('hex').toUpperCase();
-  return `RS-MHL-${timePart}-${randPart}`;
+  return `RS-MHL-${dateStr}-${randPart}`;
 }
 
 export interface PersistenceService {
@@ -83,6 +87,12 @@ export class MongoPersistenceService implements PersistenceService {
     }
 
     const reportId = generateReportId();
+    const imageId = payload.image.imageId || `IMG-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+    const analysisId = `ANL-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+    const locationId = payload.location ? (payload.location.locationId || `LOC-${crypto.randomBytes(4).toString('hex').toUpperCase()}`) : undefined;
+    const routingId = payload.routing.routingId || `RTG-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+    const complaintId = payload.complaint?.complaintId || `CMP-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+    const duplicateCheckId = `DUP-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
 
     // 1. Run Duplicate Detection Service
     const duplicateProvider = getDuplicateDetectionProvider();
@@ -124,17 +134,25 @@ export class MongoPersistenceService implements PersistenceService {
         reportId,
         installationId,
         status,
+        imageId,
+        analysisId,
+        locationId,
+        routingId,
+        complaintId,
+        duplicateCheckId,
         image: {
           fileName: payload.image.fileName,
           mimeType: payload.image.mimeType,
           sizeBytes: payload.image.sizeBytes,
           width: payload.image.width,
           height: payload.image.height,
+          sha256: payload.image.sha256,
+          hasExifGps: Boolean(payload.image.hasExifGps),
         },
         location: geoPoint,
         locationAccuracyMeters: payload.location?.accuracyMeters,
         locationCapturedAt: payload.location ? new Date(payload.location.capturedAt) : undefined,
-        locationSource: payload.location?.source || (geoPoint ? 'browser' : 'none'),
+        locationSource: payload.location?.source || (geoPoint ? 'MANUAL_MAP_PIN' : 'none'),
         locationAltitudeMeters: payload.location?.altitudeMeters,
         ai: {
           imageQuality: payload.ai.analysis.image_quality,
@@ -215,6 +233,15 @@ export class MongoPersistenceService implements PersistenceService {
 
         return {
           reportId: doc.reportId,
+          imageId: doc.imageId,
+          analysisId: doc.analysisId,
+          locationId: doc.locationId,
+          routingId: doc.routingId,
+          complaintId: doc.complaintId,
+          submissionId: doc.submissionId,
+          duplicateCheckId: doc.duplicateCheckId,
+          emailMessageId: doc.emailMessageId || doc.emailTrace?.emailMessageId,
+          emailThreadId: doc.emailThreadId || doc.emailTrace?.emailThreadId,
           createdAt: doc.createdAt.toISOString(),
           location: loc,
           ai: {
@@ -222,6 +249,8 @@ export class MongoPersistenceService implements PersistenceService {
             damageType: doc.ai.damageType as any,
             severity: doc.ai.severity as any,
             description: doc.ai.description,
+            modelConfidence: doc.ai.modelConfidence,
+            detectionCount: doc.ai.detectionCount,
           },
           routingStatus: doc.routing.status,
           suggestedAuthorityName: doc.routing.authorityName,
@@ -250,6 +279,27 @@ export class MongoPersistenceService implements PersistenceService {
                 referenceRecordedAt: doc.submission.referenceRecordedAt?.toISOString(),
               }
             : null,
+          emailTrace: doc.emailTrace
+            ? {
+                emailMessageId: doc.emailTrace.emailMessageId,
+                emailThreadId: doc.emailTrace.emailThreadId,
+                recipient: doc.emailTrace.recipient,
+                reporterEmail: doc.emailTrace.reporterEmail,
+                sendReporterCopy: doc.emailTrace.sendReporterCopy,
+                sentAt: doc.emailTrace.sentAt?.toISOString(),
+                provider: doc.emailTrace.provider,
+                status: doc.emailTrace.status as any,
+                authorityResponse: doc.emailTrace.authorityResponse
+                  ? {
+                      sender: doc.emailTrace.authorityResponse.sender,
+                      subject: doc.emailTrace.authorityResponse.subject,
+                      body: doc.emailTrace.authorityResponse.body,
+                      receivedAt: doc.emailTrace.authorityResponse.receivedAt.toISOString(),
+                      messageId: doc.emailTrace.authorityResponse.messageId,
+                    }
+                  : undefined,
+              }
+            : undefined,
         };
       });
     } catch (err: unknown) {
@@ -284,6 +334,7 @@ export class MongoPersistenceService implements PersistenceService {
       let locationEvidence = null;
       if (doc.location && doc.location.coordinates) {
         locationEvidence = {
+          locationId: doc.locationId,
           longitude: doc.location.coordinates[0],
           latitude: doc.location.coordinates[1],
           accuracyMeters: doc.locationAccuracyMeters || 0,
@@ -295,6 +346,15 @@ export class MongoPersistenceService implements PersistenceService {
 
       return {
         reportId: doc.reportId,
+        imageId: doc.imageId,
+        analysisId: doc.analysisId,
+        locationId: doc.locationId,
+        routingId: doc.routingId,
+        complaintId: doc.complaintId,
+        submissionId: doc.submissionId,
+        duplicateCheckId: doc.duplicateCheckId,
+        emailMessageId: doc.emailMessageId || doc.emailTrace?.emailMessageId,
+        emailThreadId: doc.emailThreadId || doc.emailTrace?.emailThreadId,
         createdAt: doc.createdAt.toISOString(),
         updatedAt: doc.updatedAt.toISOString(),
         image: doc.image as unknown as ImageEvidence,
@@ -319,6 +379,7 @@ export class MongoPersistenceService implements PersistenceService {
           },
         },
         routing: {
+          routingId: doc.routingId,
           status: doc.routing.status,
           route: doc.routing.authorityId
             ? {
@@ -335,6 +396,7 @@ export class MongoPersistenceService implements PersistenceService {
         status: doc.status,
         complaint: doc.complaint
           ? {
+              complaintId: doc.complaintId,
               subject: doc.complaint.subject,
               body: doc.complaint.body,
               locationNote: doc.complaint.locationNote,
@@ -347,6 +409,7 @@ export class MongoPersistenceService implements PersistenceService {
           : undefined,
         submission: doc.submission
           ? {
+              submissionId: doc.submissionId,
               channelType: doc.submission.channelType as any,
               handoffOpenedAt: doc.submission.handoffOpenedAt?.toISOString(),
               submittedAt: doc.submission.submittedAt?.toISOString(),
@@ -354,6 +417,27 @@ export class MongoPersistenceService implements PersistenceService {
               submissionConfirmedByUser: doc.submission.submissionConfirmedByUser,
               referenceId: doc.submission.referenceId,
               referenceRecordedAt: doc.submission.referenceRecordedAt?.toISOString(),
+            }
+          : undefined,
+        emailTrace: doc.emailTrace
+          ? {
+              emailMessageId: doc.emailTrace.emailMessageId,
+              emailThreadId: doc.emailTrace.emailThreadId,
+              recipient: doc.emailTrace.recipient,
+              reporterEmail: doc.emailTrace.reporterEmail,
+              sendReporterCopy: doc.emailTrace.sendReporterCopy,
+              sentAt: doc.emailTrace.sentAt?.toISOString(),
+              provider: doc.emailTrace.provider,
+              status: doc.emailTrace.status as any,
+              authorityResponse: doc.emailTrace.authorityResponse
+                ? {
+                    sender: doc.emailTrace.authorityResponse.sender,
+                    subject: doc.emailTrace.authorityResponse.subject,
+                    body: doc.emailTrace.authorityResponse.body,
+                    receivedAt: doc.emailTrace.authorityResponse.receivedAt.toISOString(),
+                    messageId: doc.emailTrace.authorityResponse.messageId,
+                  }
+                : undefined,
             }
           : undefined,
       };
@@ -474,6 +558,34 @@ export class MongoPersistenceService implements PersistenceService {
           const refId = String(patch.submission.referenceId).trim();
           submission.referenceId = refId;
           submission.referenceRecordedAt = new Date();
+        }
+
+        if (patch.submission.emailTrace !== undefined) {
+          doc.emailTrace = {
+            emailMessageId: patch.submission.emailTrace.emailMessageId,
+            emailThreadId: patch.submission.emailTrace.emailThreadId,
+            recipient: patch.submission.emailTrace.recipient,
+            reporterEmail: patch.submission.emailTrace.reporterEmail,
+            sendReporterCopy: patch.submission.emailTrace.sendReporterCopy,
+            sentAt: patch.submission.emailTrace.sentAt ? new Date(patch.submission.emailTrace.sentAt) : undefined,
+            provider: patch.submission.emailTrace.provider,
+            status: patch.submission.emailTrace.status,
+            authorityResponse: patch.submission.emailTrace.authorityResponse
+              ? {
+                  sender: patch.submission.emailTrace.authorityResponse.sender,
+                  subject: patch.submission.emailTrace.authorityResponse.subject,
+                  body: patch.submission.emailTrace.authorityResponse.body,
+                  receivedAt: new Date(patch.submission.emailTrace.authorityResponse.receivedAt),
+                  messageId: patch.submission.emailTrace.authorityResponse.messageId,
+                }
+              : undefined,
+          };
+          if (doc.emailTrace.emailMessageId) {
+            doc.emailMessageId = doc.emailTrace.emailMessageId;
+          }
+          if (doc.emailTrace.emailThreadId) {
+            doc.emailThreadId = doc.emailTrace.emailThreadId;
+          }
         }
       }
 

@@ -57,7 +57,7 @@ describe('Complaint Draft Generator (Civic Engine)', () => {
       reportId: 'RS-MHL-2026-TEST01',
     });
 
-    expect(draft.subject).toBe('Road Damage Complaint – Pothole');
+    expect(draft.subject).toBe('Road damage report — RS-MHL-2026-TEST01');
     expect(draft.body).toContain('Municipal Corporation SAS Nagar (Mohali)');
     expect(draft.body).toContain('RS-MHL-2026-TEST01');
     expect(draft.body).toContain('30.704600° N');

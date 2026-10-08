@@ -174,6 +174,7 @@ describe('CRITICAL FULL-FRAME INVARIANT SERVER TESTS', () => {
 
 describe('SECURITY & LEAK CHECKS', () => {
   it('never leaks API keys or internal credentials in responses', async () => {
+    setAIProvider(new MockAIProvider('valid_pothole'));
     const fakeImageBuffer = Buffer.from('test-image-bytes');
     const res = await request(app)
       .post('/api/analyze')
@@ -183,5 +184,6 @@ describe('SECURITY & LEAK CHECKS', () => {
     expect(jsonString).not.toContain('AI_API_KEY');
     expect(jsonString).not.toContain('sk-');
     expect(jsonString).not.toContain('Bearer');
+    setAIProvider(null);
   });
 });

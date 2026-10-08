@@ -1,8 +1,10 @@
+import crypto from 'crypto';
 import { Router, Request, Response, NextFunction } from 'express';
 import multer from 'multer';
 import { config } from '../config/index.js';
 import { createAppError } from '../middleware/errorHandler.js';
 import { getAIProvider, AIProviderError } from '../services/AIProvider.js';
+import { saveOriginalImage, getImageById, getImageBuffer } from '../services/imageStorage.js';
 import type { AnalyzeResponse } from '@roadsense/shared';
 
 const router = Router();
@@ -117,6 +119,15 @@ router.post(
         `[RoadSense AI] [${requestId}] Analyzing image (${req.file.mimetype}, ${req.file.size} bytes) via ${provider.name} (${provider.model})`
       );
 
+      // Persist unmodified evidence binary with cryptographic SHA-256 (Phase 5)
+      const storedImage = saveOriginalImage(
+        req.file.buffer,
+        req.file.originalname,
+        req.file.mimetype
+      );
+
+      const analysisId = `ANL-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
+
       const result = await provider.analyzeRoadImage({
         imageBuffer: req.file.buffer,
         mimeType: req.file.mimetype,
@@ -129,6 +140,9 @@ router.post(
         analysis: result.analysis,
         meta: result.meta,
         requestId,
+        imageId: storedImage.imageId,
+        analysisId,
+        sha256: storedImage.sha256,
       };
 
       res.status(200).json(responseBody);
@@ -146,5 +160,25 @@ router.post(
     }
   }
 );
+
+/**
+ * GET /api/analyze/images/:id
+ * Retrieve original evidence image binary for audit and inspection.
+ */
+router.get('/images/:id', (req: Request, res: Response, next: NextFunction) => {
+  const imageId = req.params['id'];
+  if (!imageId) {
+    return next(createAppError('Image identifier is required.', 400, 'IMG_REQUIRED'));
+  }
+  const info = getImageById(imageId);
+  const buffer = getImageBuffer(imageId);
+  if (!info || !buffer) {
+    return next(createAppError('Image evidence not found.', 404, 'NOT_FOUND'));
+  }
+  res.setHeader('Content-Type', info.mimeType);
+  res.setHeader('Content-Length', buffer.length.toString());
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.send(buffer);
+});
 
 export { router as analyzeRouter };

@@ -65,9 +65,10 @@ export function formatSeverity(severity?: DamageSeverity | null): string {
  */
 export function generateComplaintDraft(input: ComplaintGeneratorInput): ComplaintDraft {
   const damageTypeLabel = formatDamageType(input.damageType);
-  const severityLabel = formatSeverity(input.severity);
 
-  const subject = `Road Damage Complaint – ${damageTypeLabel}`;
+  const subject = input.reportId
+    ? `Road damage report — ${input.reportId}`
+    : `Road Damage Complaint – ${damageTypeLabel}`;
 
   const locationSection = input.location
     ? `Latitude: ${input.location.latitude.toFixed(6)}° N
@@ -97,9 +98,6 @@ I would like to report visible road damage observed at the following location:
 
 Issue:
 ${damageTypeLabel}
-
-Severity:
-${severityLabel}
 
 Location:
 ${locationSection}

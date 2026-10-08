@@ -94,11 +94,10 @@ export function AnalysisPage() {
   };
 
   const detectionCount = draft.analysis?.detection_count ?? (draft.analysis?.boxes?.length ?? 0);
-  const detectionConfidencePct = draft.analysis?.model_confidence
-    ? Math.round(draft.analysis.model_confidence * 100)
-    : draft.analysis?.boxes?.[0]?.confidence
-      ? Math.round(draft.analysis.boxes[0].confidence * 100)
-      : 86.5;
+  const rawConfidence = draft.analysis?.model_confidence ?? draft.analysis?.boxes?.[0]?.confidence;
+  const detectionConfidencePct = rawConfidence !== undefined && rawConfidence !== null
+    ? Math.round(rawConfidence * 100)
+    : null;
 
   return (
     <div className="space-y-6 max-w-2xl mx-auto">
@@ -272,107 +271,43 @@ export function AnalysisPage() {
         </div>
       )}
 
-      {/* Validated Analysis Results Card */}
+      {/* Simplified Validated Results Card (Phase 17) */}
       {!isLoading && draft.analysis && (
         <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-5 shadow-xs">
           {/* Header Row */}
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
             <div className="flex items-center gap-2">
               <span className="text-xl" aria-hidden="true">
-                {draft.analysis.assessment === 'damaged'
-                  ? '⚠️'
-                  : draft.analysis.assessment === 'undamaged'
-                    ? '✅'
-                    : '🔍'}
+                {draft.analysis.assessment === 'damaged' ? '⚠️' : '✅'}
               </span>
-              <h2 className="text-lg font-bold text-slate-900 capitalize">
+              <h2 className="text-lg font-bold text-slate-900">
                 {draft.analysis.assessment === 'damaged'
-                  ? 'Road damage detected'
-                  : draft.analysis.assessment === 'undamaged'
-                    ? 'No significant damage detected'
-                    : 'Assessment needs review'}
+                  ? 'Road damage detected – Pothole'
+                  : 'No significant damage detected'}
               </h2>
             </div>
-            {draft.analysis.severity && (
-              <span
-                className={`text-xs font-bold px-2.5 py-1 rounded-full uppercase tracking-wider ${
-                  draft.analysis.severity === 'high'
-                    ? 'bg-red-100 text-red-800 border border-red-200'
-                    : draft.analysis.severity === 'medium'
-                      ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                      : 'bg-blue-100 text-blue-800 border border-blue-200'
-                }`}
-              >
-                Severity: {draft.analysis.severity}
-              </span>
-            )}
-          </div>
-
-          {/* Details Grid */}
-          <div className="grid grid-cols-2 gap-4 text-sm">
-            <div>
-              <span className="text-[11px] text-slate-500 block uppercase font-bold tracking-wider">Damage Type</span>
-              <span className="text-slate-900 font-semibold capitalize">
-                {draft.analysis.damage_type ? draft.analysis.damage_type.replace('_', ' ') : 'None'}
-              </span>
-            </div>
-            <div>
-              <span className="text-[11px] text-slate-500 block uppercase font-bold tracking-wider">Image Quality</span>
-              <span className="text-slate-900 font-semibold capitalize">
-                {draft.analysis.image_quality}
-              </span>
-            </div>
-          </div>
-
-          {/* Detection Description */}
-          <div className="space-y-1">
-            <span className="text-[11px] text-slate-500 block uppercase font-bold tracking-wider">Description</span>
-            <p className="text-slate-800 bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs sm:text-sm leading-relaxed">
-              {draft.analysis.description}
-            </p>
-          </div>
-
-          {/* Optical Reason */}
-          <div className="space-y-1">
-            <span className="text-[11px] text-slate-500 block uppercase font-bold tracking-wider">Visible Reason</span>
-            <p className="text-slate-700 bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs leading-relaxed">
-              {draft.analysis.reason}
-            </p>
-          </div>
-
-          {/* Academic Explanation Card */}
-          <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-3.5 text-xs text-blue-950 flex items-start gap-2.5">
-            <span className="text-blue-600 font-bold text-base" aria-hidden="true">ℹ</span>
-            <div className="space-y-0.5">
-              <p className="font-bold text-blue-900">Understanding model confidence</p>
-              <p className="text-blue-800/90 leading-relaxed text-[11px]">
-                Detection confidence indicates how strongly the model identifies a pothole. It is not a measure of structural severity. Physical depth and asphalt base stability require formal civil inspection.
-              </p>
-            </div>
-          </div>
-
-          {/* Model and provenance badge */}
-          {draft.analysisMeta && (
-            <div className="text-[11px] border-t border-slate-100 pt-3 flex flex-wrap justify-between items-center gap-2 text-slate-500">
-              <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 rounded font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                  🎯 Local YOLOv8 Pothole Detection
+            <div className="flex items-center gap-2">
+              {draft.analysis.severity && (
+                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                  Severity: {draft.analysis.severity}
                 </span>
-                <span className="font-mono text-slate-600">{draft.analysisMeta.model}</span>
-              </div>
-              <span className="text-slate-400">Schema v{draft.analysisMeta.schemaVersion}</span>
+              )}
+              {detectionConfidencePct !== null && (
+                <span className="text-xs font-bold px-3 py-1 rounded-full bg-blue-50 text-blue-800 border border-blue-200">
+                  {detectionConfidencePct}% detection confidence
+                </span>
+              )}
             </div>
-          )}
+          </div>
 
           {/* Action Row */}
-          <div className="flex flex-wrap gap-3 pt-2">
+          <div className="flex flex-wrap gap-3 items-center">
             <Link
               to="/location"
               className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-6 py-2.5 rounded-xl text-sm shadow-xs transition-colors inline-flex items-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-              aria-label="Continue to location and routing"
+              aria-label="Continue to routing and location"
             >
-              <span>Continue to location & routing →</span>
-              <span className="sr-only">Continue to routing</span>
+              <span>Continue to routing & location →</span>
             </Link>
 
             <button
@@ -394,6 +329,62 @@ export function AnalysisPage() {
               Retake photo
             </button>
           </div>
+
+          {/* Detection & Assessment Details */}
+          <div className="space-y-3 pt-1">
+            {draft.analysis.description && (
+              <div>
+                <span className="text-[11px] font-bold text-slate-700 block">Assessment Observation</span>
+                <p className="text-slate-800 bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs mt-1 leading-relaxed">
+                  {draft.analysis.description}
+                </p>
+              </div>
+            )}
+
+            {draft.analysis.reason && (
+              <div>
+                <span className="text-[11px] font-bold text-slate-700 block">Identified Condition</span>
+                <p className="text-slate-800 bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs mt-1 leading-relaxed">
+                  {draft.analysis.reason}
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Collapsible Technical Details (Phase 17) */}
+          <details className="group border border-slate-200 rounded-xl overflow-hidden bg-slate-50/70 text-xs">
+            <summary className="p-3 font-semibold text-slate-700 cursor-pointer select-none flex items-center justify-between hover:bg-slate-100 transition-colors">
+              <span className="flex items-center gap-1.5">
+                <span>⚙️</span> Technical detection details
+              </span>
+              <span className="text-slate-400 group-open:rotate-180 transition-transform">▼</span>
+            </summary>
+
+            <div className="p-4 pt-2 border-t border-slate-200 space-y-3 text-slate-600">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div>
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Model</span>
+                  <span className="font-mono text-slate-800 font-semibold text-xs">
+                    {draft.analysisMeta?.model || 'pothole_yolov8.pt'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Task</span>
+                  <span className="font-semibold text-slate-800 text-xs">Object Detection</span>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Detected Class</span>
+                  <span className="font-semibold text-slate-800 text-xs capitalize">
+                    {draft.analysis.damage_type || 'pothole'}
+                  </span>
+                </div>
+              </div>
+
+              <p className="text-[11px] text-slate-500 italic leading-relaxed">
+                Detection confidence indicates how strongly the model identifies an optical pothole. It is not a measure of civil structural severity.
+              </p>
+            </div>
+          </details>
         </div>
       )}
 

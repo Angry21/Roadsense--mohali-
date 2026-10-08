@@ -127,6 +127,7 @@ export interface RouteFallbackChannel {
 }
 
 export interface RouteResult {
+  routingId?: string;
   status: RouteStatus;
   route?: RouteDetails;
   reason: string;
@@ -157,6 +158,7 @@ export type RouteResponse = RouteResponseSuccess | RouteResponseUnrouted;
 
 // ─── Complaint ────────────────────────────────────────────────────────────────
 export interface ComplaintDraft {
+  complaintId?: string;
   subject: string;
   body: string;
   locationNote?: string;
@@ -169,7 +171,45 @@ export interface ComplaintDraft {
 
 export type SubmissionMethod = 'portal' | 'email' | 'phone' | 'whatsapp' | 'other';
 
+// ─── Email & Response Traceability (Phases 10–16) ────────────────────────────
+export type EmailDeliveryStatus =
+  | 'EMAIL_PENDING'
+  | 'EMAIL_SENT'
+  | 'AWAITING_RESPONSE'
+  | 'AUTHORITY_RESPONSE_RECEIVED'
+  | 'EMAIL_FAILED';
+
+export interface AuthorityResponseData {
+  sender: string;
+  subject: string;
+  body: string;
+  receivedAt: string; // ISO-8601
+  messageId: string;
+}
+
+export interface EmailTraceData {
+  emailMessageId?: string;
+  emailThreadId?: string;
+  recipient?: string;
+  reporterEmail?: string;
+  sendReporterCopy?: boolean;
+  sentAt?: string; // ISO-8601
+  provider?: string;
+  status: EmailDeliveryStatus;
+  authorityResponse?: AuthorityResponseData;
+}
+
+export type AuthorityMode = 'demo' | 'official';
+
+export interface AuthorityEmailRecipient {
+  email: string;
+  mode: AuthorityMode;
+  label: string;
+  isOfficial: boolean;
+}
+
 export interface SubmissionData {
+  submissionId?: string;
   channelType?: ChannelType;
   handoffOpenedAt?: string; // ISO-8601
   submittedAt?: string; // ISO-8601
@@ -177,6 +217,7 @@ export interface SubmissionData {
   submissionConfirmedByUser?: boolean;
   referenceId?: string;
   referenceRecordedAt?: string; // ISO-8601
+  emailTrace?: EmailTraceData;
 }
 
 // ─── API standard response shapes ────────────────────────────────────────────
@@ -201,6 +242,9 @@ export interface AnalyzeResponse {
   analysis: RoadAnalysis;
   meta: AnalysisMeta;
   requestId: string;
+  imageId?: string;
+  analysisId?: string;
+  sha256?: string;
 }
 
 // ─── Image Evidence (Full-Frame Invariant) ───────────────────────────────────
@@ -213,15 +257,27 @@ export interface AnalyzeResponse {
  * or canvas clipping) is permitted. The original full frame must remain available.
  */
 export interface ImageEvidence {
+  imageId?: string;
   fileName: string;
   mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
   sizeBytes: number;
   width: number;
   height: number;
+  sha256?: string;
+  uploadedAt?: string; // ISO-8601
+  hasExifGps?: boolean;
 }
 
 // ─── Location Evidence & EXIF Metadata ─────────────────────────────────────────
-export type LocationSource = 'exif' | 'manual' | 'browser' | 'none';
+export type LocationSource =
+  | 'EXIF_GPS'
+  | 'MANUAL_MAP_PIN'
+  | 'CURRENT_DEVICE_GPS'
+  | 'UNROUTED'
+  | 'exif'
+  | 'manual'
+  | 'browser'
+  | 'none';
 
 export interface ExifGpsResult {
   hasGps: boolean;
@@ -234,6 +290,7 @@ export interface ExifGpsResult {
 }
 
 export interface LocationEvidence {
+  locationId?: string;
   latitude: number;
   longitude: number;
   accuracyMeters: number;
@@ -244,10 +301,13 @@ export interface LocationEvidence {
 
 // ─── Duplicate Detection ───────────────────────────────────────────────────────
 export interface DuplicateCheckResult {
+  duplicateCheckId?: string;
   isPossibleDuplicate: boolean;
   matchedReportId: string | null;
   distanceMeters: number | null;
   reason: string;
+  damageTypeMatch?: boolean;
+  timeWindowDays?: number;
 }
 
 // ─── GeoJSON Point ─────────────────────────────────────────────────────────────
@@ -259,6 +319,14 @@ export interface GeoJsonPoint {
 // ─── Report History & Persistence ─────────────────────────────────────────────
 export interface ReportHistoryItem {
   reportId: string;
+  imageId?: string;
+  analysisId?: string;
+  locationId?: string;
+  routingId?: string;
+  complaintId?: string;
+  submissionId?: string;
+  emailMessageId?: string;
+  emailThreadId?: string;
   createdAt: string;
   location: {
     latitude: number;
@@ -271,6 +339,8 @@ export interface ReportHistoryItem {
     damageType: DamageType | null;
     severity: DamageSeverity | null;
     description: string;
+    modelConfidence?: number;
+    detectionCount?: number;
   };
   routingStatus: 'routed' | 'unrouted';
   suggestedAuthorityName?: string;
@@ -278,6 +348,7 @@ export interface ReportHistoryItem {
   status: ReportStatus;
   complaint?: ComplaintDraft | null;
   submission?: SubmissionData | null;
+  emailTrace?: EmailTraceData;
 }
 
 export interface ReportHistoryResponse {
@@ -325,6 +396,15 @@ export interface ReportDetailResponse {
   ok: true;
   report: {
     reportId: string;
+    imageId?: string;
+    analysisId?: string;
+    locationId?: string;
+    routingId?: string;
+    complaintId?: string;
+    duplicateCheckId?: string;
+    submissionId?: string;
+    emailMessageId?: string;
+    emailThreadId?: string;
     createdAt: string;
     updatedAt: string;
     image: ImageEvidence;
@@ -338,6 +418,7 @@ export interface ReportDetailResponse {
     status: ReportStatus;
     complaint?: ComplaintDraft;
     submission?: SubmissionData;
+    emailTrace?: EmailTraceData;
   };
   requestId: string;
 }
@@ -346,6 +427,15 @@ export interface ReportDetailResponse {
 export interface ReportDraft {
   id: string;
   reportId?: string;
+  imageId?: string;
+  analysisId?: string;
+  locationId?: string;
+  routingId?: string;
+  complaintId?: string;
+  duplicateCheckId?: string;
+  submissionId?: string;
+  emailMessageId?: string;
+  emailThreadId?: string;
   image: ImageEvidence | null;
   location: LocationEvidence | null;
   analysis: RoadAnalysis | null;

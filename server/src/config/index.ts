@@ -65,6 +65,18 @@ const config = {
   mongodbUri: optionalEnv('MONGODB_URI', 'mongodb://localhost:27017/roadsense'), // server-side only
   mongodbTimeoutMs: positiveInt('MONGODB_TIMEOUT_MS', 5000),
 
+  // Authority & Grievance routing configuration (Phase 11)
+  authorityMode: optionalEnv('AUTHORITY_MODE', 'demo') as 'demo' | 'official',
+  demoAuthorityEmail: optionalEnv('DEMO_AUTHORITY_EMAIL', 'onlydemo2112@gmail.com'),
+  officialAuthorityEmail: optionalEnv('OFFICIAL_AUTHORITY_EMAIL', 'pgrs.lg@punjab.gov.in'),
+
+  // Email service configuration (Phase 10)
+  emailProvider: optionalEnv('EMAIL_PROVIDER', 'demo') as 'demo' | 'gmail',
+  gmailUser: optionalEnv('GMAIL_USER', ''),
+  gmailAppPassword: optionalEnv('GMAIL_APP_PASSWORD', ''),
+  senderName: optionalEnv('ROADSENSE_SENDER_NAME', 'RoadSense Mohali'),
+  uploadsDir: optionalEnv('UPLOADS_DIR', path.resolve(process.cwd(), 'uploads')),
+
   get isProduction() {
     return this.nodeEnv === 'production';
   },

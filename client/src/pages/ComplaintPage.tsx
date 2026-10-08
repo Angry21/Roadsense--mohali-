@@ -18,7 +18,6 @@ import { WorkflowStepper } from '../components/common/WorkflowStepper';
 import {
   generateComplaintDraft,
   formatDamageType,
-  formatSeverity,
   type ComplaintDraft,
 } from '@roadsense/shared';
 
@@ -140,20 +139,20 @@ export function ComplaintPage() {
       {/* Workflow Stepper */}
       <WorkflowStepper currentStep="review" />
 
-      {/* Screen Heading */}
+      {/* Screen Heading (Phase 18) */}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-            Review your complaint <span className="sr-only">Complaint draft</span>
+            Your complaint is ready <span className="sr-only">Complaint draft</span>
           </h1>
           <p className="text-sm text-slate-600 mt-0.5">
-            Check the structured grievance text and edit as needed before official handoff
+            Review the structured grievance text and edit as needed before submission
           </p>
         </div>
         <StatusBadge status={draft.status} />
       </div>
 
-      {/* Citizen Control Notice (Phase 11) */}
+      {/* Citizen Control Notice */}
       <div className="bg-blue-50/80 border border-blue-200 rounded-xl p-4 text-xs sm:text-sm text-blue-950 flex items-start gap-2.5">
         <span className="text-blue-600 font-bold text-base" aria-hidden="true">ℹ</span>
         <div className="space-y-0.5">
@@ -196,7 +195,7 @@ export function ComplaintPage() {
             </div>
           )}
 
-          {/* Structured Fields */}
+          {/* Structured Fields (Phase 3 & 18: No false severity claims) */}
           <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <div>
               <span className="text-[11px] text-slate-500 block uppercase font-bold">Road Issue</span>
@@ -205,9 +204,13 @@ export function ComplaintPage() {
               </span>
             </div>
             <div>
-              <span className="text-[11px] text-slate-500 block uppercase font-bold">Assessed Severity</span>
-              <span className="font-semibold text-slate-900 capitalize text-sm">
-                {draft.analysis ? formatSeverity(draft.analysis.severity) : 'Pending'}
+              <span className="text-[11px] text-slate-500 block uppercase font-bold">Detection Confidence</span>
+              <span className="font-semibold text-slate-900 text-sm">
+                {draft.analysis?.model_confidence
+                  ? `${Math.round(draft.analysis.model_confidence * 100)}%`
+                  : draft.analysis?.boxes?.[0]?.confidence
+                    ? `${Math.round(draft.analysis.boxes[0].confidence * 100)}%`
+                    : 'Verified'}
               </span>
             </div>
             <div>
@@ -327,7 +330,7 @@ export function ComplaintPage() {
             className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-6 py-2.5 rounded-xl text-sm shadow-xs inline-flex items-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:opacity-50 transition-colors"
             aria-label="Continue to official handoff"
           >
-            <span>Continue to Official Handoff →</span>
+            <span>Continue to submission →</span>
           </button>
         </div>
       </div>

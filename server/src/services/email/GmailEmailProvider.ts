@@ -1,0 +1,106 @@
+/**
+ * Gmail Email Provider (Phase 10: Real Gmail Outbound Grievance Delivery).
+ *
+ * Implements:
+ * - Real Gmail transmission using Nodemailer with Gmail SMTP.
+ * - Credentials (`GMAIL_USER`, `GMAIL_APP_PASSWORD`) are strictly server-side only.
+ * - Sends structured complaint with Report ID in subject and attaches original image.
+ * - Adds citizen CC only if explicit consent was granted.
+ */
+
+import nodemailer from 'nodemailer';
+import type { Transporter, SendMailOptions } from 'nodemailer';
+import crypto from 'crypto';
+import { config } from '../../config/index.js';
+import type {
+  EmailProvider,
+  SendComplaintOptions,
+  SendComplaintResult,
+  IncomingEmailMessage,
+  SyncRepliesResult,
+} from './EmailProvider.js';
+
+export class GmailEmailProvider implements EmailProvider {
+  public readonly name = 'gmail-provider';
+
+  private transporter: Transporter | null = null;
+
+  constructor() {
+    if (config.gmailUser && config.gmailAppPassword) {
+      this.transporter = nodemailer.createTransport({
+        service: 'gmail',
+        auth: {
+          user: config.gmailUser,
+          pass: config.gmailAppPassword,
+        },
+      });
+    }
+  }
+
+  async sendComplaint(options: SendComplaintOptions): Promise<SendComplaintResult> {
+    if (!this.transporter) {
+      throw new Error(
+        'Gmail credentials are not configured on the server. Set GMAIL_USER and GMAIL_APP_PASSWORD in server/.env.'
+      );
+    }
+
+    const uniqueMsgId = `<RS-MHL-${options.reportId}-${crypto.randomBytes(4).toString('hex')}@gmail.com>`;
+    const threadId = `RS-THREAD-${options.reportId}`;
+    const sentAt = new Date().toISOString();
+
+    const mailOptions: SendMailOptions = {
+      from: `"${config.senderName}" <${config.gmailUser}>`,
+      to: options.recipient,
+      subject: options.subject,
+      text: options.body,
+      messageId: uniqueMsgId,
+      headers: {
+        'X-RoadSense-Report-Id': options.reportId,
+        'X-RoadSense-Thread-Id': threadId,
+      },
+    };
+
+    // Phase 13: Reporter Copy with explicit consent
+    if (options.sendReporterCopy && options.reporterEmail) {
+      mailOptions.cc = options.reporterEmail;
+    }
+
+    // Phase 12: Attach original road image evidence
+    if (options.attachment) {
+      mailOptions.attachments = [
+        {
+          filename: options.attachment.filename,
+          content: options.attachment.content,
+          contentType: options.attachment.contentType,
+        },
+      ];
+    }
+
+    const info = await this.transporter.sendMail(mailOptions);
+
+    return {
+      messageId: info.messageId || uniqueMsgId,
+      threadId,
+      recipient: options.recipient,
+      cc: typeof mailOptions.cc === 'string' ? mailOptions.cc : undefined,
+      sentAt,
+      provider: this.name,
+    };
+  }
+
+  async getMessage(_messageId: string): Promise<IncomingEmailMessage | null> {
+    // Gmail POP3/IMAP/REST polling placeholder for production environment
+    return null;
+  }
+
+  async getThread(_threadId: string): Promise<IncomingEmailMessage[]> {
+    return [];
+  }
+
+  async syncReplies(): Promise<SyncRepliesResult> {
+    return {
+      matchedReplies: [],
+      unmatchedEmails: [],
+    };
+  }
+}

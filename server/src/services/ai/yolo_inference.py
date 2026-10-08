@@ -108,7 +108,7 @@ def run_inference(model: YOLO, img_input, conf_threshold: float = 0.25) -> dict:
         "boxes": boxes,
         "highest_confidence": boxes[0]["confidence"] if boxes else 0.0,
         "inference_time_ms": round(t_infer * 1000, 1),
-        "model_name": "yolov8-pothole-finetuned",
+        "model_name": "pothole_yolov8.pt",
         "classes": model.names
     }
 
@@ -129,7 +129,7 @@ class InferenceHTTPRequestHandler(BaseHTTPRequestHandler):
             response = {
                 "ok": True,
                 "service": "roadsense-yolo-engine",
-                "model": "yolov8-pothole-finetuned",
+                "model": "pothole_yolov8.pt",
                 "classes": self.model.names if self.model else {}
             }
             self.wfile.write(json.dumps(response).encode("utf-8"))

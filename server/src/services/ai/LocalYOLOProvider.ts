@@ -50,7 +50,7 @@ interface YoloInferenceOutput {
 
 export class LocalYOLOProvider implements AIProvider {
   public readonly name = 'local-yolo';
-  public readonly model = 'yolov8-pothole-finetuned';
+  public readonly model = 'pothole_yolov8.pt';
 
   private pythonPath: string;
   private scriptPath: string;
@@ -109,18 +109,10 @@ export class LocalYOLOProvider implements AIProvider {
     const hasPotholes = count > 0;
     const highestConfidence = inferenceOutput.highest_confidence ?? 0;
 
-    // Honest interpretation: Model confidence != Damage severity.
-    // If potholes detected, severity is classified by physical extent / confidence heuristic.
-    let severity: RoadAnalysis['severity'] = null;
-    if (hasPotholes) {
-      if (highestConfidence >= 0.8) {
-        severity = 'high';
-      } else if (highestConfidence >= 0.5) {
-        severity = 'medium';
-      } else {
-        severity = 'low';
-      }
-    }
+    // Honest interpretation (Phase 3): Model confidence != Civil damage severity.
+    // YOLOv8 identifies optical pothole objects; it does not measure structural/civil depth or asphalt failure.
+    // Severity is therefore not artificially fabricated.
+    const severity: RoadAnalysis['severity'] = null;
 
     const analysis: RoadAnalysis = {
       image_quality: 'acceptable',
@@ -143,7 +135,7 @@ export class LocalYOLOProvider implements AIProvider {
       analysis,
       meta: {
         provider: this.name,
-        model: this.model,
+        model: inferenceOutput.model_name || this.model,
         schemaVersion: config.schemaVersion,
         promptVersion: config.promptVersion,
       },

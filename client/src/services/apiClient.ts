@@ -189,4 +189,100 @@ export const apiClient = {
       body: JSON.stringify(patch),
     });
   },
+
+  /**
+   * GET /api/email/authority-recipient
+   * Retrieve active authority recipient details (demo vs official).
+   */
+  getAuthorityRecipient(): Promise<{
+    ok: true;
+    recipient: { email: string; mode: 'demo' | 'official'; label: string; isOfficial: boolean };
+  }> {
+    return request<{
+      ok: true;
+      recipient: { email: string; mode: 'demo' | 'official'; label: string; isOfficial: boolean };
+    }>('/email/authority-recipient', {
+      method: 'GET',
+    });
+  },
+
+  /**
+   * POST /api/reports/:id/submit-email
+   * Submit complaint email directly via server EmailProvider (Phase 10 & 19).
+   */
+  submitComplaintEmail(
+    reportId: string,
+    data: {
+      reporterEmail?: string;
+      sendReporterCopy: boolean;
+      subject?: string;
+      body?: string;
+    }
+  ): Promise<{
+    ok: true;
+    reportId: string;
+    emailMessageId: string;
+    emailThreadId: string;
+    status: 'EMAIL_SENT';
+    recipient: string;
+    cc?: string;
+    sentAt: string;
+    authorityMode: 'demo' | 'official';
+    isOfficial: boolean;
+  }> {
+    return request(`/reports/${reportId}/submit-email`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
+  /**
+   * GET /api/reports/:id/email-status
+   * Retrieve email delivery and response status for report.
+   */
+  getEmailStatus(reportId: string): Promise<{
+    ok: true;
+    reportId: string;
+    status: string;
+    emailTrace: any;
+  }> {
+    return request(`/reports/${reportId}/email-status`, {
+      method: 'GET',
+    });
+  },
+
+  /**
+   * POST /api/email/simulate-reply
+   * Simulate authority reply for live demonstration (Phase 15 & 20).
+   */
+  simulateReply(
+    reportId: string,
+    body?: string,
+    subject?: string
+  ): Promise<{
+    ok: true;
+    reportId: string;
+    authorityResponse: any;
+    status: string;
+  }> {
+    return request('/email/simulate-reply', {
+      method: 'POST',
+      body: JSON.stringify({ reportId, body, subject }),
+    });
+  },
+
+  /**
+   * POST /api/email/sync-replies
+   * Synchronize authority replies.
+   */
+  syncReplies(): Promise<{
+    ok: true;
+    matchedCount: number;
+    unmatchedCount: number;
+    updatedReports: string[];
+  }> {
+    return request('/email/sync-replies', {
+      method: 'POST',
+    });
+  },
 };

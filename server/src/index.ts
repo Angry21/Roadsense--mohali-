@@ -10,7 +10,10 @@ import { healthRouter } from './routes/health.js';
 import { analyzeRouter } from './routes/analyze.js';
 import { routeRouter } from './routes/route.js';
 import { reportsRouter } from './routes/reports.js';
+import { emailRouter } from './routes/email.js';
 import { connectDB } from './db/connection.js';
+import { getImageBuffer, getImageById } from './services/imageStorage.js';
+import { createAppError } from './middleware/errorHandler.js';
 
 const app = express();
 
@@ -46,6 +49,26 @@ app.use('/api/health', healthRouter);
 app.use('/api/analyze', analyzeRouter);
 app.use('/api/route', routeRouter);
 app.use('/api/reports', reportsRouter);
+app.use('/api/reports', emailRouter);
+app.use('/api/email', emailRouter);
+
+// GET /api/images/:id – Authoritative original image evidence retrieval (Phase 5)
+app.get('/api/images/:id', (req, res, next) => {
+  const imageId = req.params['id'];
+  if (!imageId) {
+    return next(createAppError('Image identifier is required.', 400, 'IMG_REQUIRED'));
+  }
+  const info = getImageById(imageId);
+  const buffer = getImageBuffer(imageId);
+  if (!info || !buffer) {
+    return next(createAppError('Image evidence not found.', 404, 'NOT_FOUND'));
+  }
+  res.setHeader('Content-Type', info.mimeType);
+  res.setHeader('Content-Length', buffer.length.toString());
+  res.setHeader('ETag', `"${info.sha256}"`);
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.send(buffer);
+});
 
 // 404 handler for unknown routes
 app.use((_req, res) => {

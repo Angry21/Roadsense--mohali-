@@ -16,12 +16,25 @@ export interface IReportDocument extends Document {
   reportId: string;
   installationId: string;
   status: ReportStatus;
+  imageId?: string;
+  analysisId?: string;
+  locationId?: string;
+  routingId?: string;
+  complaintId?: string;
+  submissionId?: string;
+  duplicateCheckId?: string;
+  emailMessageId?: string;
+  emailThreadId?: string;
   image: {
     fileName: string;
     mimeType: string;
     sizeBytes: number;
     width: number;
     height: number;
+    sha256?: string;
+    filePath?: string;
+    uploadedAt?: Date;
+    hasExifGps?: boolean;
   };
   location?: {
     type: 'Point';
@@ -29,7 +42,7 @@ export interface IReportDocument extends Document {
   };
   locationAccuracyMeters?: number;
   locationCapturedAt?: Date;
-  locationSource?: 'exif' | 'manual' | 'browser' | 'none';
+  locationSource?: 'EXIF_GPS' | 'MANUAL_MAP_PIN' | 'CURRENT_DEVICE_GPS' | 'UNROUTED' | 'exif' | 'manual' | 'browser' | 'none';
   locationAltitudeMeters?: number;
   ai: {
     imageQuality: string;
@@ -96,6 +109,23 @@ export interface IReportDocument extends Document {
     submissionConfirmedByUser?: boolean;
     referenceId?: string;
     referenceRecordedAt?: Date;
+  };
+  emailTrace?: {
+    emailMessageId?: string;
+    emailThreadId?: string;
+    recipient?: string;
+    reporterEmail?: string;
+    sendReporterCopy?: boolean;
+    sentAt?: Date;
+    provider?: string;
+    status: 'EMAIL_PENDING' | 'EMAIL_SENT' | 'AWAITING_RESPONSE' | 'AUTHORITY_RESPONSE_RECEIVED' | 'EMAIL_FAILED';
+    authorityResponse?: {
+      sender: string;
+      subject: string;
+      body: string;
+      receivedAt: Date;
+      messageId: string;
+    };
   };
   createdAt: Date;
   updatedAt: Date;
@@ -173,12 +203,25 @@ const reportSchema = new Schema<IReportDocument>(
         'failed',
       ],
     },
+    imageId: { type: String, trim: true, index: true },
+    analysisId: { type: String, trim: true },
+    locationId: { type: String, trim: true },
+    routingId: { type: String, trim: true },
+    complaintId: { type: String, trim: true },
+    submissionId: { type: String, trim: true },
+    duplicateCheckId: { type: String, trim: true },
+    emailMessageId: { type: String, trim: true, index: true },
+    emailThreadId: { type: String, trim: true, index: true },
     image: {
       fileName: { type: String, required: true },
       mimeType: { type: String, required: true, enum: ['image/jpeg', 'image/png', 'image/webp'] },
       sizeBytes: { type: Number, required: true, min: 1 },
       width: { type: Number, required: true, min: 1 },
       height: { type: Number, required: true, min: 1 },
+      sha256: { type: String },
+      filePath: { type: String },
+      uploadedAt: { type: Date },
+      hasExifGps: { type: Boolean, default: false },
     },
     location: {
       type: geoJsonPointSchema,
@@ -196,7 +239,16 @@ const reportSchema = new Schema<IReportDocument>(
     locationSource: {
       type: String,
       required: false,
-      enum: ['exif', 'manual', 'browser', 'none'],
+      enum: [
+        'EXIF_GPS',
+        'MANUAL_MAP_PIN',
+        'CURRENT_DEVICE_GPS',
+        'UNROUTED',
+        'exif',
+        'manual',
+        'browser',
+        'none',
+      ],
       default: 'none',
     },
     locationAltitudeMeters: {
@@ -278,6 +330,33 @@ const reportSchema = new Schema<IReportDocument>(
       referenceId: { type: String, maxlength: 100 },
       referenceRecordedAt: { type: Date },
     },
+    emailTrace: {
+      emailMessageId: { type: String },
+      emailThreadId: { type: String },
+      recipient: { type: String },
+      reporterEmail: { type: String },
+      sendReporterCopy: { type: Boolean, default: false },
+      sentAt: { type: Date },
+      provider: { type: String },
+      status: {
+        type: String,
+        enum: [
+          'EMAIL_PENDING',
+          'EMAIL_SENT',
+          'AWAITING_RESPONSE',
+          'AUTHORITY_RESPONSE_RECEIVED',
+          'EMAIL_FAILED',
+        ],
+        default: 'EMAIL_PENDING',
+      },
+      authorityResponse: {
+        sender: { type: String },
+        subject: { type: String },
+        body: { type: String },
+        receivedAt: { type: Date },
+        messageId: { type: String },
+      },
+    },
   },
   {
     timestamps: true,
@@ -285,11 +364,12 @@ const reportSchema = new Schema<IReportDocument>(
   }
 );
 
-// Indexes
-reportSchema.index({ reportId: 1 }, { unique: true });
+// Indexes (reportId is already indexed with unique: true on the schema definition)
 reportSchema.index({ location: '2dsphere' }, { sparse: true });
 reportSchema.index({ installationId: 1, createdAt: -1 });
 reportSchema.index({ 'ai.damageType': 1, createdAt: -1, status: 1 });
+reportSchema.index({ 'emailTrace.emailMessageId': 1 }, { sparse: true });
+reportSchema.index({ 'emailTrace.emailThreadId': 1 }, { sparse: true });
 
 export const ReportModel: Model<IReportDocument> =
   mongoose.models.Report || mongoose.model<IReportDocument>('Report', reportSchema);
