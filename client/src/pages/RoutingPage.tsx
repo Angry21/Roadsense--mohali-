@@ -200,7 +200,11 @@ export function RoutingPage() {
             <div>
               <span className="text-[11px] text-slate-500 block uppercase font-bold">Accuracy</span>
               <span className="text-slate-800 font-medium block mt-0.5">
-                ± {Math.round(draft.location.accuracyMeters)}m
+                {draft.location.source === 'manual'
+                  ? 'User-selected map pin'
+                  : draft.location.accuracyMeters > 0
+                    ? `± ${Math.round(draft.location.accuracyMeters)}m`
+                    : 'Exact / Direct'}
               </span>
             </div>
             <div>

@@ -213,9 +213,14 @@ export function HistoryPage() {
                 {report.emailTrace && (
                   <div className="flex flex-wrap items-center gap-2 pt-0.5">
                     {report.emailTrace.status === 'AUTHORITY_RESPONSE_RECEIVED' ? (
-                      <span className="inline-flex items-center gap-1.5 text-xs font-bold bg-indigo-50 text-indigo-800 px-3 py-1 rounded-full border border-indigo-200">
-                        <span>🏛</span>
-                        <span>Authority response received</span>
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold bg-indigo-50 text-indigo-900 px-3 py-1 rounded-full border border-indigo-200">
+                        <span>📨</span>
+                        <span>
+                          {report.emailTrace.provider === 'demo-email-provider' ||
+                          report.emailTrace.authorityResponse?.sender?.toLowerCase().includes('demo')
+                            ? 'Demo authority response received'
+                            : 'Authority response received'}
+                        </span>
                       </span>
                     ) : report.emailTrace.status === 'EMAIL_SENT' ? (
                       <span className="inline-flex items-center gap-1.5 text-xs font-semibold bg-blue-50 text-blue-800 px-3 py-1 rounded-full border border-blue-200">
@@ -231,12 +236,72 @@ export function HistoryPage() {
                   </div>
                 )}
 
+                {/* Civic Audit Timeline (Section 18) */}
+                <div className="bg-slate-50/80 border border-slate-200 rounded-xl p-3 text-[11px] text-slate-700 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-900 text-[11px] uppercase tracking-wider">Report Timeline</span>
+                    {report.emailTrace?.status === 'AUTHORITY_RESPONSE_RECEIVED' && (
+                      <span className="text-[10px] bg-amber-100 text-amber-900 px-2 py-0.2 rounded-full font-bold">
+                        DEMO RESPONSE
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-y-1 gap-x-2 pt-0.5">
+                    <div className="flex items-center gap-1.5 text-emerald-800 font-medium">
+                      <span>✓</span> <span>Report created</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-emerald-800 font-medium">
+                      <span>✓</span> <span>Photo analyzed</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-emerald-800 font-medium">
+                      <span>✓</span>{' '}
+                      <span>
+                        {report.location?.source === 'manual' || (report.location?.source as string) === 'MANUAL_MAP_PIN'
+                          ? 'Manual pin added'
+                          : 'Location resolved'}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-emerald-800 font-medium">
+                      <span>✓</span> <span>Complaint prepared</span>
+                    </div>
+                    {report.emailTrace?.status ? (
+                      <div className="flex items-center gap-1.5 text-emerald-800 font-medium">
+                        <span>✓</span> <span>Complaint email sent</span>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1.5 text-slate-400">
+                        <span>○</span> <span>Complaint pending</span>
+                      </div>
+                    )}
+                    {report.emailTrace?.status === 'AUTHORITY_RESPONSE_RECEIVED' ? (
+                      <div className="flex items-center gap-1.5 text-indigo-900 font-bold">
+                        <span>✓</span>{' '}
+                        <span>
+                          {report.emailTrace.provider === 'demo-email-provider'
+                            ? 'Demo response received'
+                            : 'Authority response received'}
+                        </span>
+                      </div>
+                    ) : report.emailTrace?.status === 'EMAIL_SENT' ? (
+                      <div className="flex items-center gap-1.5 text-amber-800 font-semibold">
+                        <span>○</span> <span>Awaiting response</span>
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+
                 {/* Location indicator & Toggle */}
                 <div className="text-xs text-slate-500 flex items-center justify-between pt-1">
                   <span>
                     Location:{' '}
                     {report.location
-                      ? `${report.location.latitude.toFixed(4)}°, ${report.location.longitude.toFixed(4)}° (±${Math.round(report.location.accuracyMeters || 0)}m)`
+                      ? `${report.location.latitude.toFixed(4)}°, ${report.location.longitude.toFixed(4)}°${
+                          report.location.source === 'manual' || (report.location.source as string) === 'MANUAL_MAP_PIN'
+                            ? ' (User-selected map pin)'
+                            : report.location.accuracyMeters && report.location.accuracyMeters > 0
+                              ? ` (±${Math.round(report.location.accuracyMeters)}m)`
+                              : ''
+                        }`
                       : 'No GPS attached (Unrouted)'}
                   </span>
 
@@ -305,14 +370,15 @@ export function HistoryPage() {
                         {report.emailTrace.authorityResponse && (
                           <div className="mt-3 p-3 bg-indigo-50/70 border border-indigo-200 rounded-lg space-y-1.5">
                             <div className="flex items-center justify-between">
-                              <span className="font-bold text-indigo-900">
-                                🏛 Inbound Authority Response
+                              <span className="font-bold text-indigo-900 flex items-center gap-1.5">
+                                <span>📨</span>{' '}
+                                {report.emailTrace.provider === 'demo-email-provider' ||
+                                report.emailTrace.authorityResponse.sender?.toLowerCase().includes('demo')
+                                  ? 'Demo Authority Response'
+                                  : 'Official Authority Response'}
                               </span>
-                              <span className="text-[10px] text-indigo-700 font-semibold">
-                                {new Date(report.emailTrace.authorityResponse.receivedAt).toLocaleString('en-IN', {
-                                  dateStyle: 'medium',
-                                  timeStyle: 'short',
-                                })}
+                              <span className="text-[10px] bg-amber-100 text-amber-900 border border-amber-300 font-bold px-2 py-0.5 rounded-full">
+                                DEMO RESPONSE
                               </span>
                             </div>
                             <div className="text-[11px] text-indigo-950 font-semibold">
@@ -324,6 +390,12 @@ export function HistoryPage() {
                             <div className="mt-1 bg-white p-2.5 rounded border border-indigo-100 font-mono text-[11px] text-slate-800 whitespace-pre-wrap leading-relaxed">
                               {report.emailTrace.authorityResponse.body}
                             </div>
+                            {report.emailTrace.sendReporterCopy && report.emailTrace.reporterEmail && (
+                              <div className="text-[11px] text-emerald-700 font-medium flex items-center gap-1.5 pt-1">
+                                <span>✓</span>
+                                <span>Forwarded to reporter copy ({report.emailTrace.reporterEmail}) by RoadSense</span>
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>

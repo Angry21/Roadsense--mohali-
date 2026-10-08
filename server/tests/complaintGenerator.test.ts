@@ -21,11 +21,12 @@ describe('Complaint Draft Generator (Civic Engine)', () => {
     expect(formatSeverity(null)).toBe('Unspecified');
   });
 
-  it('generates deterministic civic draft for routed report with GPS coordinates', () => {
+  it('generates deterministic natural civic draft for routed report with GPS coordinates', () => {
     const draft = generateComplaintDraft({
       damageType: 'pothole',
       severity: 'high',
       description: 'Severe pothole approximately 15cm deep posing danger to motorists.',
+      detectionCount: 1,
       location: {
         latitude: 30.7046,
         longitude: 76.7179,
@@ -57,25 +58,47 @@ describe('Complaint Draft Generator (Civic Engine)', () => {
       reportId: 'RS-MHL-2026-TEST01',
     });
 
-    expect(draft.subject).toBe('Road damage report — RS-MHL-2026-TEST01');
+    // Canonical Subject includes Damage Type and Report ID
+    expect(draft.subject).toBe('Road Damage Complaint – Pothole – RS-MHL-2026-TEST01');
     expect(draft.body).toContain('Municipal Corporation SAS Nagar (Mohali)');
     expect(draft.body).toContain('RS-MHL-2026-TEST01');
     expect(draft.body).toContain('30.704600° N');
     expect(draft.body).toContain('76.717900° E');
-    expect(draft.body).toContain('Severe pothole approximately 15cm deep');
     expect(draft.templateVersion).toBe('1.0.0');
     expect(draft.isEdited).toBe(false);
+
+    // Section 1 & 20: No robotic AI engine mentions in citizen-facing complaint
+    expect(draft.body).not.toMatch(/yolov8/i);
+    expect(draft.body).not.toMatch(/ai model/i);
+
+    // Section 21: Never display unverified or hardcoded accuracy estimates
+    expect(draft.body).not.toContain('Estimated Accuracy:');
 
     // CRITICAL: Must not make absolute ownership claims
     expect(draft.body).not.toMatch(/owns this road/i);
     expect(draft.body).not.toMatch(/guaranteed liable/i);
   });
 
-  it('generates neutral statewide grievance draft for unrouted / missing GPS report', () => {
+  it('generates natural plural phrasing when multiple potholes are detected', () => {
+    const draft = generateComplaintDraft({
+      damageType: 'pothole',
+      detectionCount: 3,
+      reportId: 'RS-MHL-2026-MULTI01',
+      location: {
+        latitude: 30.7046,
+        longitude: 76.7179,
+      },
+    });
+
+    expect(draft.subject).toBe('Road Damage Complaint – Potholes – RS-MHL-2026-MULTI01');
+    expect(draft.body).toContain('multiple visible potholes and deterioration of the road surface');
+    expect(draft.body).not.toMatch(/yolov8/i);
+  });
+
+  it('generates neutral grievance draft for unrouted / missing GPS report', () => {
     const draft = generateComplaintDraft({
       damageType: 'surface_breakup',
       severity: 'medium',
-      description: 'Extensive surface breakup along outer roadway.',
       location: null,
       routing: {
         status: 'unrouted',
@@ -84,20 +107,23 @@ describe('Complaint Draft Generator (Civic Engine)', () => {
     });
 
     expect(draft.subject).toBe('Road Damage Complaint – Surface Breakup');
-    expect(draft.body).toContain('Grievance Officer / Road Maintenance Cell');
     expect(draft.body).toContain('Coordinates: Not available (captured without GPS)');
     expect(draft.templateVersion).toBe('1.0.0');
   });
 
-  it('includes optional locationNote when provided in input', () => {
+  it('includes optional locationNote naturally when provided in input', () => {
     const draft = generateComplaintDraft({
       damageType: 'crack',
       severity: 'low',
-      description: 'Longitudinal pavement crack.',
+      location: {
+        latitude: 30.7046,
+        longitude: 76.7179,
+      },
       locationNote: 'Near Phase 3B2 market entry gate.',
     });
 
     expect(draft.locationNote).toBe('Near Phase 3B2 market entry gate.');
     expect(draft.body).toContain('Near Phase 3B2 market entry gate.');
+    expect(draft.body).toContain('30.704600° N');
   });
 });

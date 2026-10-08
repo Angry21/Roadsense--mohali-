@@ -53,7 +53,7 @@ describe('RoadSense Data Integrity & Email Automation Verification (Phase 22)', 
       },
     });
 
-    expect(complaint.subject).toBe('Road damage report — RS-MHL-20261008-A1B2');
+    expect(complaint.subject).toBe('Road Damage Complaint – Pothole – RS-MHL-20261008-A1B2');
     expect(complaint.body).not.toContain('Severity: High');
     expect(complaint.body).not.toContain('Severity: Critical');
     expect(complaint.body).toContain('RS-MHL-20261008-A1B2');
@@ -379,5 +379,47 @@ describe('RoadSense Data Integrity & Email Automation Verification (Phase 22)', 
 
       expect(doc.validateSync()).toBeUndefined();
     }
+  });
+
+  // ─── 14. Citizen Response Forwarding Invariant (Section 16) ────────────────
+  it('14. forwards authority response to citizen reporter when citizen opted into copy', async () => {
+    const demoProvider = getDemoEmailProvider();
+    demoProvider.clear();
+    const targetReportId = generateReportId();
+    const citizenEmail = 'citizen.reporter@example.com';
+
+    // Mock DB doc
+    const mockDoc = {
+      reportId: targetReportId,
+      emailThreadId: 'RS-THREAD-TEST123',
+      emailMessageId: '<RS-MSG-TEST123@demo>',
+      emailTrace: {
+        status: 'EMAIL_SENT',
+        reporterEmail: citizenEmail,
+        sendReporterCopy: true,
+      },
+      save: vi.fn().mockResolvedValue(true),
+    };
+
+    vi.spyOn(ReportModel, 'findOne').mockResolvedValue(mockDoc as any);
+
+    const res = await request(app)
+      .post('/api/email/simulate-reply')
+      .send({
+        reportId: targetReportId,
+        body: 'Your complaint has been received for demonstration purposes. The reported road location has been noted for review.',
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.body.ok).toBe(true);
+    expect(res.body.forwardedToCitizen).toBe(true);
+
+    const notifications = demoProvider.getNotifications();
+    expect(notifications.length).toBeGreaterThanOrEqual(1);
+    const forwarded = notifications.find((n) => n.to === citizenEmail);
+    expect(forwarded).toBeDefined();
+    expect(forwarded!.subject).toBe(`RoadSense Update – ${targetReportId}`);
+    expect(forwarded!.body).toContain('This response is being forwarded to you by RoadSense.');
+    expect(forwarded!.body).toContain('Your complaint has been received for demonstration purposes.');
   });
 });

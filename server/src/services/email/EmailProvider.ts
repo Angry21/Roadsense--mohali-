@@ -59,9 +59,16 @@ export interface SyncRepliesResult {
   unmatchedEmails: IncomingEmailMessage[];
 }
 
+export interface SendNotificationOptions {
+  to: string;
+  subject: string;
+  body: string;
+}
+
 export interface EmailProvider {
   readonly name: string;
   sendComplaint(options: SendComplaintOptions): Promise<SendComplaintResult>;
+  sendNotification(options: SendNotificationOptions): Promise<{ messageId: string }>;
   getMessage(messageId: string): Promise<IncomingEmailMessage | null>;
   getThread(threadId: string): Promise<IncomingEmailMessage[]>;
   syncReplies(): Promise<SyncRepliesResult>;

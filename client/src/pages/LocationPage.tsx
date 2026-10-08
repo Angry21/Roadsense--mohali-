@@ -59,7 +59,7 @@ export function LocationPage() {
     const loc: LocationEvidence = {
       latitude: manualCoords.lat,
       longitude: manualCoords.lng,
-      accuracyMeters: 25,
+      accuracyMeters: 0,
       capturedAt: new Date().toISOString(),
       source: 'manual',
     };

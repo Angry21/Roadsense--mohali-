@@ -127,6 +127,8 @@ export class MongoPersistenceService implements PersistenceService {
         location: payload.location,
         routing: payload.routing,
         capturedAt: payload.location?.capturedAt,
+        detectionCount: payload.ai.analysis.detection_count,
+        locationSource: payload.location?.source,
       });
 
     try {
@@ -492,6 +494,8 @@ export class MongoPersistenceService implements PersistenceService {
             damageType: doc.ai.damageType as any,
             severity: doc.ai.severity as any,
             description: doc.ai.description,
+            detectionCount: doc.ai.detectionCount,
+            locationSource: doc.locationSource,
             location: doc.location?.coordinates
               ? {
                   longitude: doc.location.coordinates[0],

@@ -55,6 +55,24 @@ export class DemoEmailProvider implements EmailProvider {
     return result;
   }
 
+  private notifications: Array<{ to: string; subject: string; body: string; sentAt: string; messageId: string }> = [];
+
+  async sendNotification(options: { to: string; subject: string; body: string }): Promise<{ messageId: string }> {
+    const messageId = `<RS-UPDATE-${crypto.randomBytes(6).toString('hex')}@demo.roadsense.mohali>`;
+    this.notifications.push({
+      to: options.to,
+      subject: options.subject,
+      body: options.body,
+      sentAt: new Date().toISOString(),
+      messageId,
+    });
+    return { messageId };
+  }
+
+  public getNotifications() {
+    return [...this.notifications];
+  }
+
   async getMessage(messageId: string): Promise<IncomingEmailMessage | null> {
     const found = this.incomingQueue.find((m) => m.messageId === messageId);
     return found || null;
@@ -135,12 +153,14 @@ export class DemoEmailProvider implements EmailProvider {
         const foundId = matchSubject ? matchSubject[0] : matchBody ? matchBody[0] : null;
 
         if (foundId) {
+          let canonicalId = foundId.toUpperCase();
           for (const sent of this.sentEmails.values()) {
             if (sent.options.reportId.toUpperCase() === foundId.toUpperCase()) {
-              matchedReportId = sent.options.reportId;
+              canonicalId = sent.options.reportId;
               break;
             }
           }
+          matchedReportId = canonicalId;
         }
       }
 
@@ -180,5 +200,6 @@ export class DemoEmailProvider implements EmailProvider {
     this.incomingQueue = [];
     this.processedReplies = [];
     this.unmatchedEmails = [];
+    this.notifications = [];
   }
 }

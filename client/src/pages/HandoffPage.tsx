@@ -441,10 +441,10 @@ export function HandoffPage() {
                 <div className="bg-white border-2 border-indigo-200 rounded-xl p-4 text-xs space-y-2 mt-2">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-indigo-900 flex items-center gap-1.5">
-                      <span>🏛</span> Municipal Authority Response Received
+                      <span>📨</span> Demo Authority Response
                     </span>
-                    <span className="bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-bold px-2 py-0.5 rounded-full">
-                      Matched to {draft.reportId || draft.id}
+                    <span className="bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold px-2.5 py-0.5 rounded-full">
+                      DEMO RESPONSE · Matched to {draft.reportId || draft.id}
                     </span>
                   </div>
                   <div className="text-[11px] text-slate-500">
@@ -453,6 +453,10 @@ export function HandoffPage() {
                   </div>
                   <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200 font-mono text-[11px] text-slate-800 whitespace-pre-wrap leading-relaxed">
                     {simulatedReply.body}
+                  </div>
+                  <div className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1.5 pt-1">
+                    <span>✓</span>
+                    <span>RoadSense update notification forwarded to reporter email.</span>
                   </div>
                 </div>
               )}

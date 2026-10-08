@@ -88,6 +88,21 @@ export class GmailEmailProvider implements EmailProvider {
     };
   }
 
+  async sendNotification(options: { to: string; subject: string; body: string }): Promise<{ messageId: string }> {
+    if (!this.transporter) {
+      throw new Error(
+        'Gmail credentials are not configured on the server. Set GMAIL_USER and GMAIL_APP_PASSWORD in server/.env.'
+      );
+    }
+    const info = await this.transporter.sendMail({
+      from: `"${config.senderName}" <${config.gmailUser}>`,
+      to: options.to,
+      subject: options.subject,
+      text: options.body,
+    });
+    return { messageId: info.messageId || '' };
+  }
+
   async getMessage(_messageId: string): Promise<IncomingEmailMessage | null> {
     // Gmail POP3/IMAP/REST polling placeholder for production environment
     return null;

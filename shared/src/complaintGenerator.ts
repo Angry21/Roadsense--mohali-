@@ -26,8 +26,10 @@ export interface ComplaintGeneratorInput {
     accuracyMeters?: number;
   } | null;
   locationNote?: string;
+  locationSource?: string;
   routing?: RouteResult | null;
   capturedAt?: string;
+  detectionCount?: number;
 }
 
 /**
@@ -61,61 +63,86 @@ export function formatSeverity(severity?: DamageSeverity | null): string {
 }
 
 /**
- * Generates a clean, factual, reviewable complaint draft.
+ * Generates a clean, natural, formal civic grievance based on actual report evidence.
+ *
+ * Invariants:
+ * - Natural citizen-written tone; zero robotic AI/YOLO implementation details in body.
+ * - Canonical RoadSense report ID is always present in subject and body.
+ * - Never includes hardcoded or unverified GPS accuracy numbers.
+ * - Integrates user-provided landmarks naturally when present.
+ * - Non-accusatory, respectful request for jurisdictional review and maintenance.
  */
 export function generateComplaintDraft(input: ComplaintGeneratorInput): ComplaintDraft {
-  const damageTypeLabel = formatDamageType(input.damageType);
+  const damageTypeLabel =
+    input.damageType === 'pothole' && input.detectionCount && input.detectionCount > 1
+      ? 'Potholes'
+      : formatDamageType(input.damageType);
 
+  // Canonical Subject: Road Damage Complaint – [DamageType] – RS-MHL-XXXXXXXX
   const subject = input.reportId
-    ? `Road damage report — ${input.reportId}`
+    ? `Road Damage Complaint – ${damageTypeLabel} – ${input.reportId}`
     : `Road Damage Complaint – ${damageTypeLabel}`;
 
-  const locationSection = input.location
-    ? `Latitude: ${input.location.latitude.toFixed(6)}° N
-Longitude: ${input.location.longitude.toFixed(6)}° E
-Estimated Accuracy: ±${Math.round(input.location.accuracyMeters ?? 0)} metres${
-        input.locationNote ? `\nLandmark / Location Note: ${input.locationNote}` : ''
-      }`
-    : `Coordinates: Not available (captured without GPS).${
-        input.locationNote ? `\nLandmark / Location Note: ${input.locationNote}` : ''
-      }`;
+  // Location section: Natural and genuine; never display fake accuracy
+  let locationSection = '';
+  if (input.location) {
+    if (input.locationNote && input.locationNote.trim().length > 0) {
+      locationSection = `${input.locationNote.trim()}\n\nCoordinates:\nLatitude: ${input.location.latitude.toFixed(6)}° N\nLongitude: ${input.location.longitude.toFixed(6)}° E`;
+    } else {
+      locationSection = `Latitude: ${input.location.latitude.toFixed(6)}° N\nLongitude: ${input.location.longitude.toFixed(6)}° E`;
+    }
+  } else {
+    if (input.locationNote && input.locationNote.trim().length > 0) {
+      locationSection = `${input.locationNote.trim()}\n(Coordinates not available — captured without GPS)`;
+    } else {
+      locationSection = 'Coordinates: Not available (captured without GPS).';
+    }
+  }
 
-  const descriptionSection =
-    input.description && input.description.trim().length > 0
-      ? input.description.trim()
-      : `Visible ${damageTypeLabel.toLowerCase()} observed on road surface.`;
+  // Evidence sentence: Citizen-facing observation, not AI engine jargon
+  let evidenceSentence = '';
+  if (input.detectionCount && input.detectionCount > 1) {
+    evidenceSentence =
+      'The submitted photograph shows multiple visible potholes and deterioration of the road surface. Photographic evidence has been attached for verification.';
+  } else if (input.damageType === 'pothole' || (input.detectionCount && input.detectionCount === 1)) {
+    evidenceSentence =
+      'The submitted photograph shows a visible pothole and deterioration of the road surface. Photographic evidence has been attached for verification.';
+  } else if (input.description && input.description.trim().length > 0 && !input.description.toLowerCase().includes('yolo')) {
+    evidenceSentence = `${input.description.trim()} Photographic evidence has been attached for verification.`;
+  } else {
+    evidenceSentence = `The submitted photograph shows visible ${damageTypeLabel.toLowerCase()} on the road surface. Photographic evidence has been attached for verification.`;
+  }
 
-  const destinationLine =
+  // Authority destination (honest authority name from registry, without fabricated officer title)
+  const authorityLine =
     input.routing && input.routing.status === 'routed' && input.routing.route?.authorityName
-      ? `To: Grievance Officer, ${input.routing.route.authorityName}\n\n`
-      : 'To: Grievance Officer / Road Maintenance Cell\n\n';
+      ? `To: ${input.routing.route.authorityName}\n\n`
+      : '';
 
-  const reportIdLine = input.reportId ? `\nReport ID / RoadSense Reference:\n${input.reportId}\n` : '';
+  const reportIdLine = input.reportId
+    ? `\nRoadSense Report ID:\n${input.reportId}\n`
+    : '';
 
-  const body = `${destinationLine}Dear Sir/Madam,
+  const body = `${authorityLine}Dear Sir/Madam,
 
-I would like to report visible road damage observed at the following location:
-
-Issue:
-${damageTypeLabel}
+I would like to report visible road damage in the form of ${damageTypeLabel.toLowerCase()} at the following location:
 
 Location:
 ${locationSection}
 
-Observed Details:
-${descriptionSection}
+${evidenceSentence}
 
-I have documented this issue with photographic evidence. Kindly review the location and take appropriate maintenance action if this road falls within your jurisdiction.
+I kindly request that the concerned department review the location and take appropriate action if the road falls within its jurisdiction.
 ${reportIdLine}
+Thank you for your attention to this matter.
+
 Regards,
 Concerned Citizen`;
 
   const resolvedLocationNote =
     input.locationNote ||
     (input.location
-      ? `${input.location.latitude.toFixed(6)}, ${input.location.longitude.toFixed(6)} (±${Math.round(
-          input.location.accuracyMeters ?? 0
-        )}m)`
+      ? `${input.location.latitude.toFixed(6)}°, ${input.location.longitude.toFixed(6)}°`
       : 'No GPS coordinates attached');
 
   return {

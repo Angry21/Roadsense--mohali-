@@ -120,8 +120,8 @@ export class LocalYOLOProvider implements AIProvider {
       damage_type: hasPotholes ? 'pothole' : null,
       severity,
       description: hasPotholes
-        ? `${count} pothole${count > 1 ? 's' : ''} detected on road surface by local YOLOv8 model.`
-        : 'The visible road surface is intact with no potholes detected by local YOLOv8 model.',
+        ? `${count} visible pothole${count > 1 ? 's' : ''} identified on the road surface.`
+        : 'The visible road surface is intact with no potholes identified.',
       reason: hasPotholes
         ? `Identified cavity depressions with ${(highestConfidence * 100).toFixed(1)}% model detection confidence.`
         : 'No pothole bounding boxes met the 25% confidence detection threshold.',

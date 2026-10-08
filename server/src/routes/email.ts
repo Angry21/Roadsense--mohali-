@@ -76,7 +76,7 @@ router.post('/:id/submit-email', async (req: Request, res: Response, next: NextF
     }
 
     // Build subject and body (Phase 9 & 12)
-    const emailSubject = subject?.trim() || `Road damage report — ${doc.reportId}`;
+    const emailSubject = subject?.trim() || `Road Damage Complaint – ${doc.reportId}`;
     const emailBody = body?.trim() || doc.complaint?.body || 'Civic road damage report.';
 
     // Attempt sending via EmailProvider
@@ -212,6 +212,19 @@ router.post('/sync-replies', async (_req: Request, res: Response, next: NextFunc
         };
         await doc.save();
         updatedReports.push(doc.reportId);
+
+        // Section 16: Forward response to citizen via RoadSense sending account
+        if (doc.emailTrace.reporterEmail && doc.emailTrace.sendReporterCopy) {
+          try {
+            await emailProvider.sendNotification({
+              to: doc.emailTrace.reporterEmail,
+              subject: `RoadSense Update – ${doc.reportId}`,
+              body: `Hello,\n\nThere is an update regarding your RoadSense report.\n\nReport ID:\n${doc.reportId}\n\nResponse received from the reporting channel:\n\n"${match.body}"\n\nThis response is being forwarded to you by RoadSense.\n\nRegards,\nRoadSense\nMohali Road Reporting`,
+            });
+          } catch (forwardErr) {
+            console.warn('[RoadSense] Failed to forward authority reply to citizen:', forwardErr);
+          }
+        }
       }
     }
 
@@ -229,11 +242,12 @@ router.post('/sync-replies', async (_req: Request, res: Response, next: NextFunc
 
 /**
  * POST /api/email/simulate-reply
- * Demo helper to simulate an incoming authority reply for a specific report (Phase 15 & 20).
+ * Demo helper to simulate an incoming authority reply for a specific report (Phase 15, 16 & 20).
+ * Clearly marked as Demo Authority Response.
  */
 router.post('/simulate-reply', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { reportId, body, subject, from = 'grievance.cell@mcmohali.punjab.gov.in' } = req.body || {};
+    const { reportId, body, subject, from = 'Demo Authority Inbox <onlydemo2112@gmail.com>' } = req.body || {};
 
     if (!reportId) {
       return next(createAppError('reportId is required to simulate a reply.', 400, 'BAD_REQUEST'));
@@ -245,15 +259,15 @@ router.post('/simulate-reply', async (req: Request, res: Response, next: NextFun
     }
 
     const demoProvider = getDemoEmailProvider();
-    const replySubject = subject || `Re: Road damage report — ${doc.reportId} [Acknowledged]`;
+    const replySubject = subject || `Re: Road Damage Complaint – ${doc.reportId}`;
     const replyBody =
       body ||
-      `Dear Citizen,\n\nWe acknowledge receipt of your road damage report (${doc.reportId}).\nThis grievance has been forwarded to Municipal Corporation SAS Nagar Engineering Wing for on-site inspection.\n\nTicket Reference: MC-MHL-TKT-${Math.floor(10000 + Math.random() * 90000)}\n\nRegards,\nGrievance Redressal Officer\nSAS Nagar Municipal Corporation`;
+      'Your complaint has been received for demonstration purposes. The reported road location has been noted for review.';
 
     // Enqueue reply in demo mailbox
     demoProvider.enqueueIncomingReply({
       from,
-      to: 'roadsense.mohali@gmail.com',
+      to: 'onlydemo2112@gmail.com',
       subject: replySubject,
       body: replyBody,
       threadId: doc.emailThreadId,
@@ -262,6 +276,8 @@ router.post('/simulate-reply', async (req: Request, res: Response, next: NextFun
 
     // Run synchronization
     const syncResult = await demoProvider.syncReplies();
+    let forwardedToCitizen = false;
+
     for (const match of syncResult.matchedReplies) {
       if (match.reportId === doc.reportId) {
         doc.emailTrace = {
@@ -276,6 +292,20 @@ router.post('/simulate-reply', async (req: Request, res: Response, next: NextFun
           },
         };
         await doc.save();
+
+        // Section 16: Forward demo response to reporter via RoadSense sending account
+        if (doc.emailTrace.reporterEmail && doc.emailTrace.sendReporterCopy) {
+          try {
+            await demoProvider.sendNotification({
+              to: doc.emailTrace.reporterEmail,
+              subject: `RoadSense Update – ${doc.reportId}`,
+              body: `Hello,\n\nThere is an update regarding your RoadSense report.\n\nReport ID:\n${doc.reportId}\n\nResponse received from the reporting channel:\n\n"${match.body}"\n\nThis response is being forwarded to you by RoadSense.\n\nRegards,\nRoadSense\nMohali Road Reporting`,
+            });
+            forwardedToCitizen = true;
+          } catch (forwardErr) {
+            console.warn('[RoadSense] Failed to forward demo reply to citizen:', forwardErr);
+          }
+        }
       }
     }
 
@@ -283,6 +313,7 @@ router.post('/simulate-reply', async (req: Request, res: Response, next: NextFun
       ok: true,
       reportId: doc.reportId,
       authorityResponse: doc.emailTrace?.authorityResponse,
+      forwardedToCitizen,
       status: doc.emailTrace?.status,
     });
   } catch (err) {
