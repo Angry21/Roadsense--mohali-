@@ -22,10 +22,6 @@ import {
   AIProviderError,
 } from '../AIProvider.js';
 
-const scriptDir = typeof __dirname !== 'undefined'
-  ? __dirname
-  : path.resolve(process.cwd(), 'server', 'src', 'services', 'ai');
-
 interface YoloDetectionBox {
   x1: number;
   y1: number;
@@ -57,22 +53,32 @@ export class LocalYOLOProvider implements AIProvider {
   private daemonUrl = 'http://127.0.0.1:5005';
 
   constructor() {
-    this.scriptPath = path.resolve(scriptDir, 'yolo_inference.py');
+    this.scriptPath = this.resolveScriptPath();
     this.pythonPath = this.resolvePythonBinary();
   }
 
-  private resolvePythonBinary(): string {
-    const rootDir = typeof __dirname !== 'undefined'
-      ? path.resolve(__dirname, '../../../../')
-      : process.cwd();
-    const venvPythonWin = path.join(rootDir, '.venv', 'Scripts', 'python.exe');
-    const venvPythonUnix = path.join(rootDir, '.venv', 'bin', 'python');
-
-    if (fs.existsSync(venvPythonWin)) {
-      return venvPythonWin;
+  private resolveScriptPath(): string {
+    const candidates = [
+      path.resolve(process.cwd(), 'server', 'src', 'services', 'ai', 'yolo_inference.py'),
+      path.resolve(__dirname, 'yolo_inference.py'),
+      path.resolve(__dirname, '../../src/services/ai/yolo_inference.py'),
+      path.resolve(__dirname, '../../../src/services/ai/yolo_inference.py'),
+    ];
+    for (const c of candidates) {
+      if (fs.existsSync(c)) return c;
     }
-    if (fs.existsSync(venvPythonUnix)) {
-      return venvPythonUnix;
+    return candidates[0];
+  }
+
+  private resolvePythonBinary(): string {
+    const candidates = [
+      path.resolve(process.cwd(), '.venv', 'Scripts', 'python.exe'),
+      path.resolve(process.cwd(), '.venv', 'bin', 'python'),
+      path.resolve(__dirname, '../../../../.venv/Scripts/python.exe'),
+      path.resolve(__dirname, '../../../../.venv/bin/python'),
+    ];
+    for (const c of candidates) {
+      if (fs.existsSync(c)) return c;
     }
     return process.platform === 'win32' ? 'python' : 'python3';
   }
@@ -143,8 +149,22 @@ export class LocalYOLOProvider implements AIProvider {
   }
 
   private async tryHttpInference(buffer: Buffer): Promise<YoloInferenceOutput> {
+    const healthController = new AbortController();
+    const healthTimeout = setTimeout(() => healthController.abort(), 200);
+    try {
+      const healthRes = await fetch(`${this.daemonUrl}/health`, {
+        method: 'GET',
+        signal: healthController.signal,
+      }).catch(() => null);
+      if (!healthRes || !healthRes.ok) {
+        throw new Error('Local YOLO HTTP daemon is not active');
+      }
+    } finally {
+      clearTimeout(healthTimeout);
+    }
+
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 6000);
+    const timeout = setTimeout(() => controller.abort(), 10000);
 
     try {
       const response = await fetch(`${this.daemonUrl}/predict`, {
@@ -199,6 +219,13 @@ export class LocalYOLOProvider implements AIProvider {
           resolve(parsed);
         } catch {
           reject(new Error(`Failed to parse YOLO output JSON: ${stdoutData}`));
+        }
+      });
+
+      child.stdin.on('error', (err) => {
+        // Suppress unhandled EPIPE/EOF on stdin if child exits or closes early
+        if ((err as any).code !== 'EPIPE' && (err as any).code !== 'EOF') {
+          reject(err);
         }
       });
 
