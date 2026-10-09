@@ -82,6 +82,10 @@ export function ComplaintPage() {
     heavyVehiclesPresent: false,
   });
 
+  const applicableStyles = draft.civicIntelligence?.applicableStyles || ['standard', 'priority_inspection', 'accessibility_focused'];
+  const isPriorityAllowed = applicableStyles.includes('priority_inspection');
+  const isAccessibilityAllowed = applicableStyles.includes('accessibility_focused');
+
   // Sync state if draft.complaint updates externally
   useEffect(() => {
     if (draft.complaint && !draft.complaint.isEdited) {
@@ -470,28 +474,40 @@ export function ComplaintPage() {
 
             <button
               type="button"
-              onClick={() => handleStyleChange('priority_inspection')}
+              disabled={!isPriorityAllowed}
+              onClick={() => isPriorityAllowed && handleStyleChange('priority_inspection')}
               className={`px-3 py-2 rounded-xl text-left border text-xs transition-all ${
-                selectedStyle === 'priority_inspection'
+                !isPriorityAllowed
+                  ? 'bg-slate-50 border-slate-200 text-slate-400 opacity-60 cursor-not-allowed'
+                  : selectedStyle === 'priority_inspection'
                   ? 'bg-amber-50 border-amber-600 text-amber-950 font-bold ring-2 ring-amber-100 shadow-2xs'
                   : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
               }`}
+              title={!isPriorityAllowed ? 'Requires confirmed arterial corridor or swerving observations' : undefined}
             >
               <span className="block font-semibold">⚠️ Priority Inspection</span>
-              <span className="text-[10px] text-slate-500 block mt-0.5">Emphasizes supported commuter risk</span>
+              <span className="text-[10px] text-slate-500 block mt-0.5">
+                {isPriorityAllowed ? 'Emphasizes supported commuter risk' : 'Requires arterial context or swerving'}
+              </span>
             </button>
 
             <button
               type="button"
-              onClick={() => handleStyleChange('accessibility_focused')}
+              disabled={!isAccessibilityAllowed}
+              onClick={() => isAccessibilityAllowed && handleStyleChange('accessibility_focused')}
               className={`px-3 py-2 rounded-xl text-left border text-xs transition-all ${
-                selectedStyle === 'accessibility_focused'
+                !isAccessibilityAllowed
+                  ? 'bg-slate-50 border-slate-200 text-slate-400 opacity-60 cursor-not-allowed'
+                  : selectedStyle === 'accessibility_focused'
                   ? 'bg-emerald-50 border-emerald-600 text-emerald-950 font-bold ring-2 ring-emerald-100 shadow-2xs'
                   : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
               }`}
+              title={!isAccessibilityAllowed ? 'Requires pedestrian conflict observations or narrow lane context' : undefined}
             >
               <span className="block font-semibold">🚶 Accessibility-Focused</span>
-              <span className="text-[10px] text-slate-500 block mt-0.5">Focuses on pedestrian passage & detour</span>
+              <span className="text-[10px] text-slate-500 block mt-0.5">
+                {isAccessibilityAllowed ? 'Focuses on pedestrian passage & detour' : 'Requires pedestrian or lane context'}
+              </span>
             </button>
           </div>
         </div>

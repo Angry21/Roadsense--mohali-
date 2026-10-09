@@ -60,39 +60,49 @@ export class HazardAssessmentService {
     // 1. Potential Vehicle Hazard (Manoeuvring / Lane Impact)
     if (hasPothole) {
       const evidence: string[] = [];
+      const limitations: string[] = [
+        'Photographic evidence does not quantify subsurface cavity depth.',
+        'Traffic flow impact depends on actual vehicle approach speed, lane position, and driver visibility.',
+      ];
+      let ruleId = 'RULE_VIS_SINGLE_DETECTION';
       let status: HazardStatus = 'possible';
 
       if (count > 1) {
-        evidence.push(`${count} distinct potholes identified on visible pavement.`);
+        ruleId = 'RULE_VIS_MULTI_DETECTION';
+        evidence.push(`${count} distinct surface cavities identified on visible pavement.`);
+        limitations.push('Multiple detections document distinct visual defects, not cumulative road degradation.');
       } else {
         evidence.push('Single pothole cavity identified on road surface.');
       }
 
       if (maxBoxAreaRatio > 0.03) {
-        evidence.push(`Detected cavity occupies prominent portion (${(maxBoxAreaRatio * 100).toFixed(1)}%) of photographed area.`);
-        status = 'supported';
+        ruleId = 'RULE_VIS_BBOX_PROMINENCE';
+        evidence.push(`Detected cavity occupies ${(maxBoxAreaRatio * 100).toFixed(1)}% of photographed frame.`);
+        limitations.push('Heuristic bounding-box area indicates visual prominence, not structural or engineering severity.');
       }
 
       if (isForegroundDamage) {
-        evidence.push('Pothole sits directly within the foreground vehicular travel alignment.');
-        status = 'supported';
+        ruleId = 'RULE_VIS_FOREGROUND_POSITION';
+        evidence.push('Cavity appears in the lower foreground section of the photograph.');
+        limitations.push('Image foreground position indicates photo vantage, but does not prove actual vehicle wheel trajectory.');
       }
 
       if (citizenObservations?.vehiclesSwerving) {
+        ruleId = 'RULE_OBS_VEHICLES_SWERVING';
         evidence.push('Citizen observation confirmed vehicles actively swerve to avoid this defect.');
         status = 'supported';
       }
 
       assessments.push({
+        ruleId,
         hazardType: 'potential_vehicle_hazard',
         status,
         evidence,
-        source: 'Visual Geometry & Citizen Observation',
-        limitations: [
-          'Photographic evidence does not quantify subsurface cavity depth.',
-          'Traffic flow impact depends on vehicle approach speed and driver visibility.',
-        ],
-        citizenConfirmationRequired: false,
+        source: citizenObservations?.vehiclesSwerving
+          ? 'Citizen Observation & Visual Geometry'
+          : 'Visual Geometry (Uncalibrated)',
+        limitations,
+        citizenConfirmationRequired: status !== 'supported',
       });
     }
 
@@ -102,16 +112,18 @@ export class HazardAssessmentService {
         'Abrupt asphalt depression breaks tire contact patch for narrow-track two-wheelers.',
       ];
       if (count > 1) {
-        evidence.push('Multiple consecutive defects elevate loss-of-balance probability.');
+        evidence.push('Multiple consecutive defects elevate steering disturbance probability.');
       }
 
       assessments.push({
+        ruleId: 'RULE_PHYS_TWO_WHEELER_PROFILE',
         hazardType: 'potential_motorcycle_hazard',
-        status: hasPothole ? 'supported' : 'possible',
+        status: 'possible',
         evidence,
         source: 'Pavement Disruption Physics',
         limitations: [
-          'Vulnerability depends on speed and lighting conditions.',
+          'Vulnerability depends on rider approach speed, visibility, and lighting conditions.',
+          'Single monocular photograph cannot calibrate actual encounter severity.',
         ],
         citizenConfirmationRequired: false,
       });
@@ -123,12 +135,15 @@ export class HazardAssessmentService {
       const limitations: string[] = [];
       let status: HazardStatus = 'not_established';
       let confirmationRequired = false;
+      let ruleId = 'RULE_CTX_PEDESTRIAN_DEFAULT';
 
       if (citizenObservations?.pedestriansForcedAround) {
         status = 'supported';
+        ruleId = 'RULE_OBS_PEDESTRIAN_CONFLICT';
         evidence.push('Citizen confirmed pedestrians are forced to divert onto the vehicular carriageway around the defect.');
       } else if (roadContext.isNarrowLane && !roadContext.hasPedestrianInfrastructure) {
         status = 'possible';
+        ruleId = 'RULE_CTX_NARROW_LANE_PEDESTRIAN';
         evidence.push('Narrow roadway lacks dedicated pedestrian separation or footpath.');
         limitations.push('Pedestrian conflict is plausible given narrow geometry, but citizen confirmation is required.');
         confirmationRequired = true;
@@ -138,6 +153,7 @@ export class HazardAssessmentService {
       }
 
       assessments.push({
+        ruleId,
         hazardType: 'potential_pedestrian_hazard',
         status,
         evidence,
@@ -155,12 +171,15 @@ export class HazardAssessmentService {
       const limitations: string[] = [];
       let status: HazardStatus = 'not_established';
       let confirmationRequired = false;
+      let ruleId = 'RULE_CTX_HEAVY_DEFAULT';
 
       if (citizenObservations?.heavyVehiclesPresent) {
         status = 'supported';
+        ruleId = 'RULE_OBS_HEAVY_VEHICLE';
         evidence.push('Citizen confirmed heavy commercial/freight vehicles regularly use this corridor.');
       } else if (roadContext.roadClassification === 'highway_expressway') {
         status = 'possible';
+        ruleId = 'RULE_CTX_HIGHWAY_HEAVY';
         evidence.push('Road is classified as a highway/expressway where multi-axle transit is customary.');
         limitations.push('Classification does not establish real-time axle volumes; citizen confirmation advised.');
         confirmationRequired = true;
@@ -170,6 +189,7 @@ export class HazardAssessmentService {
       }
 
       assessments.push({
+        ruleId,
         hazardType: 'potential_heavy_vehicle_hazard',
         status,
         evidence,
@@ -192,6 +212,7 @@ export class HazardAssessmentService {
       }
 
       assessments.push({
+        ruleId: 'RULE_OBS_WATER_POOLING',
         hazardType: 'potential_water_obscured_damage',
         status,
         evidence,
@@ -214,6 +235,7 @@ export class HazardAssessmentService {
       }
 
       assessments.push({
+        ruleId: 'RULE_OBS_LANE_OBSTRUCTION',
         hazardType: 'potential_lane_obstruction',
         status: 'supported',
         evidence,

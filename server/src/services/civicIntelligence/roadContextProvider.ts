@@ -131,12 +131,14 @@ export class CompositeRoadContextProvider implements RoadContextProvider {
     }
 
     // 2. Fast-path local corridor lookup (guarantees offline functionality & test predictability)
-    const localMatch = this.matchLocalCorridor(latitude, longitude);
+    const localMatch = this.matchLocalCorridor(latitude, longitude, accuracyMeters);
     if (localMatch) {
+      const isUncertain = typeof accuracyMeters === 'number' && accuracyMeters > 50;
       return {
         roadName: localMatch.name,
         roadClassification: localMatch.classification,
         classificationEvidence: `Coordinates match verified municipal corridor: ${localMatch.name}`,
+        osmFeatureTag: 'local_corridor_spatial_registry',
         nearbyLandmark: localMatch.landmark,
         isDivided: localMatch.isDivided,
         hasServiceRoad: localMatch.hasServiceRoad,
@@ -146,10 +148,13 @@ export class CompositeRoadContextProvider implements RoadContextProvider {
         dataSource: 'RoadSense Mohali Corridor Registry (v1.0)',
         sourceUrl: 'https://mcmohali.punjab.gov.in',
         retrievedAt,
-        confidence: 'high',
+        confidence: isUncertain ? 'medium' : 'high',
+        roadOwnership: undefined,
+        roadOwnershipVerified: false,
         limitations: [
-          'Corridor matched from local spatial alignment.',
-          'Does not represent legal road boundary or official ownership.',
+          'Corridor matched from verified spatial coordinate alignment.',
+          'Does not represent legal road boundary or administrative ownership (MC Mohali vs GMADA vs PWD Punjab).',
+          isUncertain ? `Location uncertainty (±${Math.round(accuracyMeters!)}m) indicates proximity to corridor alignment.` : 'Point falls directly within registered corridor bounds.',
         ],
       };
     }
@@ -161,8 +166,10 @@ export class CompositeRoadContextProvider implements RoadContextProvider {
       dataSource: 'RoadSense Fallback Provider',
       retrievedAt,
       confidence: 'unknown',
+      roadOwnershipVerified: false,
       limitations: [
         'External map provider unavailable or road not registered.',
+        'Administrative road ownership unknown.',
         'Neutral civic wording generated.',
       ],
     };
@@ -199,6 +206,7 @@ export class CompositeRoadContextProvider implements RoadContextProvider {
         roadName,
         roadClassification: classification,
         classificationEvidence: `OSM highway type '${osmType}' at ${latitude.toFixed(6)}, ${longitude.toFixed(6)}`,
+        osmFeatureTag: `highway=${osmType}`,
         nearbyLandmark: landmark,
         isDivided: osmType.includes('motorway') || osmType.includes('trunk'),
         hasServiceRoad: osmType.includes('service') || osmType.includes('link'),
@@ -209,9 +217,11 @@ export class CompositeRoadContextProvider implements RoadContextProvider {
         sourceUrl: 'https://www.openstreetmap.org',
         retrievedAt,
         confidence: classification !== 'unknown' ? 'medium' : 'low',
+        roadOwnership: undefined,
+        roadOwnershipVerified: false,
         limitations: [
           'Crowdsourced OpenStreetMap data subject to mapping variance.',
-          'Does not prove governmental jurisdiction or road ownership.',
+          'Does not prove governmental jurisdiction, maintenance responsibility, or road ownership.',
         ],
       };
     } finally {
@@ -244,8 +254,9 @@ export class CompositeRoadContextProvider implements RoadContextProvider {
     return 'unknown';
   }
 
-  private matchLocalCorridor(lat: number, lon: number): KnownRoadCorridor | null {
-    const matches = MOHALI_KNOWN_CORRIDORS.filter(
+  private matchLocalCorridor(lat: number, lon: number, accuracyMeters?: number): KnownRoadCorridor | null {
+    // 1. Direct point containment
+    const directMatches = MOHALI_KNOWN_CORRIDORS.filter(
       (c) =>
         lat >= c.bounds.latMin &&
         lat <= c.bounds.latMax &&
@@ -253,10 +264,40 @@ export class CompositeRoadContextProvider implements RoadContextProvider {
         lon <= c.bounds.lonMax
     );
 
-    // If multiple distinct corridors overlap ambiguously, do not guess (fail to null)
-    if (matches.length === 1) {
-      return matches[0];
+    if (directMatches.length !== 1) {
+      return null;
     }
-    return null;
+
+    const corridor = directMatches[0];
+
+    // 2. Adjacent-road and uncertainty boundary verification
+    if (typeof accuracyMeters === 'number' && accuracyMeters > 0) {
+      const latDelta = accuracyMeters / 111000;
+      const lonDelta = accuracyMeters / (111000 * Math.cos((lat * Math.PI) / 180));
+
+      const uncertaintyBounds = {
+        latMin: lat - latDelta,
+        latMax: lat + latDelta,
+        lonMin: lon - lonDelta,
+        lonMax: lon + lonDelta,
+      };
+
+      // Check if the uncertainty circle touches or overlaps any other corridor
+      const overlappingOther = MOHALI_KNOWN_CORRIDORS.some(
+        (other) =>
+          other.name !== corridor.name &&
+          uncertaintyBounds.latMax >= other.bounds.latMin &&
+          uncertaintyBounds.latMin <= other.bounds.latMax &&
+          uncertaintyBounds.lonMax >= other.bounds.lonMin &&
+          uncertaintyBounds.lonMin <= other.bounds.lonMax
+      );
+
+      if (overlappingOther) {
+        // Location uncertainty extends into an adjacent known corridor: conservative fallback
+        return null;
+      }
+    }
+
+    return corridor;
   }
 }

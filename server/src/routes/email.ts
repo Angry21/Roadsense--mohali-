@@ -155,6 +155,12 @@ router.post('/:id/submit-email', async (req: Request, res: Response, next: NextF
       status: 'EMAIL_SENT',
     };
 
+    doc.approvedComplaint = {
+      subject: emailSubject,
+      body: emailBody,
+      approvedAt: new Date(sendResult.sentAt),
+    };
+
     await doc.save();
 
     res.status(200).json({

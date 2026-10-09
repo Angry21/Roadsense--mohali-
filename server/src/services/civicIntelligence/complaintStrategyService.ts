@@ -109,6 +109,11 @@ export class ComplaintStrategyService {
     }
 
     // 7. Unclassified or Unknown (Strategy G — Neutral evidence fallback)
+    const canPriority = Boolean(citizenObservations?.vehiclesSwerving || citizenObservations?.obstructsEntrance);
+    const applicableStyles: Array<'standard' | 'priority_inspection' | 'accessibility_focused'> = ['standard'];
+    if (canPriority) applicableStyles.push('priority_inspection');
+    if (citizenObservations?.pedestriansForcedAround) applicableStyles.push('accessibility_focused');
+
     return {
       strategyId: 'strategy_g_unclassified',
       reason: 'Road classification not definitively established; generating neutral, evidence-grounded grievance.',
@@ -116,7 +121,7 @@ export class ComplaintStrategyService {
         'Photographic evidence verified',
         'Neutral civic inspection request without speculative traffic assumptions',
       ],
-      applicableStyles: ['standard', 'priority_inspection'],
+      applicableStyles,
     };
   }
 }

@@ -530,6 +530,18 @@ export class MongoPersistenceService implements PersistenceService {
 
       // 2. Complaint update allowlist
       if (patch.complaint) {
+        if (
+          doc.status === 'submitted_by_user' ||
+          doc.status === 'reference_recorded' ||
+          doc.emailTrace?.status === 'EMAIL_SENT'
+        ) {
+          throw createAppError(
+            'Cannot modify complaint content on an already submitted report.',
+            400,
+            'BAD_REQUEST'
+          );
+        }
+
         if (!doc.complaint) {
           doc.complaint = generateComplaintDraft({
             reportId: doc.reportId,

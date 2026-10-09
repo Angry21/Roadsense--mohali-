@@ -259,21 +259,32 @@ router.post('/:id/intelligence', async (req: Request, res: Response, next: NextF
       style,
     });
 
-    // Patch report with updated draft and intelligence
+    // Protect historical sent complaint from being overwritten by re-analysis
+    const wasAlreadySubmitted =
+      existing.status === 'submitted_by_user' ||
+      existing.status === 'reference_recorded' ||
+      existing.emailTrace?.status === 'EMAIL_SENT' ||
+      Boolean(existing.approvedComplaint);
+
+    const patchPayload: Partial<ReportPatchRequest> = {
+      civicIntelligence: intelResult.intelligence,
+      citizenObservations,
+    };
+
+    if (!wasAlreadySubmitted) {
+      patchPayload.complaint = {
+        subject: intelResult.draft.subject,
+        body: intelResult.draft.body,
+        locationNote: locationNote || existing.complaint?.locationNote,
+        templateVersion: intelResult.draft.templateVersion,
+        generatedByAI: true,
+        isEdited: false,
+      };
+    }
+
     const updated = await persistenceService.patchReport(
       reportId,
-      {
-        complaint: {
-          subject: intelResult.draft.subject,
-          body: intelResult.draft.body,
-          locationNote: locationNote || existing.complaint?.locationNote,
-          templateVersion: intelResult.draft.templateVersion,
-          generatedByAI: true,
-          isEdited: false,
-        },
-        civicIntelligence: intelResult.intelligence,
-        citizenObservations,
-      },
+      patchPayload,
       installationId
     );
 

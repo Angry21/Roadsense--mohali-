@@ -22,6 +22,7 @@ export interface RoadContext {
   roadName?: string;
   roadClassification: RoadClassification;
   classificationEvidence?: string;
+  osmFeatureTag?: string;
   nearbyLandmark?: string;
   isDivided?: boolean;
   hasServiceRoad?: boolean;
@@ -33,6 +34,8 @@ export interface RoadContext {
   retrievedAt: string;
   confidence: 'high' | 'medium' | 'low' | 'unknown';
   limitations: string[];
+  roadOwnership?: string;
+  roadOwnershipVerified?: boolean;
 }
 
 export type HazardType =
@@ -48,6 +51,7 @@ export type HazardType =
 export type HazardStatus = 'supported' | 'possible' | 'not_established' | 'unknown';
 
 export interface HazardAssessment {
+  ruleId?: string;
   hazardType: HazardType;
   status: HazardStatus;
   evidence: string[];
@@ -86,11 +90,17 @@ export interface CivicIntelligenceRecord {
   roadContextRetrievedAt: string;
   roadClassification: RoadClassification;
   roadClassificationEvidence?: string;
+  roadName?: string;
+  suggestedReportingChannel?: string;
+  suggestedChannelEvidence?: string;
+  actualRoadOwnership?: string;
+  roadOwnershipVerified: boolean;
   hazardAssessments: HazardAssessment[];
   supportingEvidence: string[];
   unknownFactors: string[];
   selectedComplaintStrategy: ComplaintStrategyId;
   strategyReason: string;
+  applicableStyles?: ComplaintStyle[];
   complaintDraftVersion: string;
   citizenObservations?: CitizenObservations;
   createdAt: string;
@@ -102,6 +112,7 @@ export interface SmartComplaintDraft {
   style: ComplaintStyle;
   strategy: ComplaintStrategyId;
   strategyReason: string;
+  applicableStyles?: ComplaintStyle[];
   reportId: string;
   locationSection: string;
   evidenceSummary: string;
