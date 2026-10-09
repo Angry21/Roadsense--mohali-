@@ -157,7 +157,19 @@ export interface RouteResponseUnrouted {
 export type RouteResponse = RouteResponseSuccess | RouteResponseUnrouted;
 
 // ─── Complaint ────────────────────────────────────────────────────────────────
-export type ComplaintFormatType = 'standard' | 'urgent_safety' | 'formal_petition' | 'commuter_damage';
+export type ComplaintFormatType =
+  | 'standard'
+  | 'urgent_safety'
+  | 'formal_petition'
+  | 'commuter_damage'
+  | 'resident_welfare'
+  | 'monsoon_flood'
+  | 'senior_pedestrian'
+  | 'night_hazard'
+  | 'commercial_transit'
+  | 'smart_city_audit'
+  | 'emergency_corridor'
+  | 'concise_dispatch';
 
 export interface ComplaintDraft {
   complaintId?: string;

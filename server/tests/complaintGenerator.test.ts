@@ -205,15 +205,49 @@ describe('Complaint Draft Generator (Civic Engine)', () => {
     expect(draft2.body).toContain('To: The Road Safety & Maintenance Officer,');
   });
 
-  it('exports COMPLAINT_FORMATS metadata for UI formatting', () => {
-    expect(COMPLAINT_FORMATS.length).toBe(4);
+  it('exports more than 10 distinct COMPLAINT_FORMATS for dynamic UI experimentation', () => {
+    expect(COMPLAINT_FORMATS.length).toBeGreaterThanOrEqual(10);
+    expect(COMPLAINT_FORMATS.length).toBe(12);
     const ids = COMPLAINT_FORMATS.map((f) => f.id);
-    expect(ids).toEqual(['standard', 'urgent_safety', 'formal_petition', 'commuter_damage']);
+    expect(ids).toContain('standard');
+    expect(ids).toContain('urgent_safety');
+    expect(ids).toContain('formal_petition');
+    expect(ids).toContain('commuter_damage');
+    expect(ids).toContain('resident_welfare');
+    expect(ids).toContain('monsoon_flood');
+    expect(ids).toContain('senior_pedestrian');
+    expect(ids).toContain('night_hazard');
+    expect(ids).toContain('commercial_transit');
+    expect(ids).toContain('smart_city_audit');
+    expect(ids).toContain('emergency_corridor');
+    expect(ids).toContain('concise_dispatch');
+  });
+
+  it('generates valid non-robotic drafts across all 12 civic formats', () => {
+    for (const fmt of COMPLAINT_FORMATS) {
+      const draft = generateComplaintDraft({
+        reportId: `RS-MHL-2026-FMT-${fmt.id}`,
+        damageType: 'pothole',
+        detectionCount: 2,
+        location: { latitude: 30.7046, longitude: 76.7179 },
+        format: fmt.id,
+        variationIndex: 1,
+      });
+
+      expect(draft.subject).toContain(`RS-MHL-2026-FMT-${fmt.id}`);
+      expect(draft.body).toContain(`RS-MHL-2026-FMT-${fmt.id}`);
+      expect(draft.body).toContain('30.704600° N');
+      expect(draft.body).toContain('76.717900° E');
+      expect(draft.body).not.toMatch(/yolov8/i);
+      expect(draft.body).not.toMatch(/ai model/i);
+      expect(draft.format).toBe(fmt.id);
+    }
   });
 
   // ─── Dynamic Authority Response Templates Tests ─────────────────────────────
-  it('provides diverse realistic government authority responses with report ID injection', () => {
-    expect(AUTHORITY_RESPONSE_TEMPLATES.length).toBeGreaterThanOrEqual(5);
+  it('provides more than 10 diverse realistic government authority responses with report ID injection', () => {
+    expect(AUTHORITY_RESPONSE_TEMPLATES.length).toBeGreaterThanOrEqual(10);
+    expect(AUTHORITY_RESPONSE_TEMPLATES.length).toBe(12);
 
     for (const t of AUTHORITY_RESPONSE_TEMPLATES) {
       const resp = t.generateBody('RS-MHL-2026-TEST', 'MC Mohali Works Division');

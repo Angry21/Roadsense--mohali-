@@ -345,11 +345,16 @@ export function ComplaintPage() {
         <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <span className="text-[11px] font-bold text-slate-800 uppercase tracking-wider block">
-                Draft Style & Grievance Format
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-bold text-slate-800 uppercase tracking-wider block">
+                  Draft Style & Grievance Format ({COMPLAINT_FORMATS.length} Presets)
+                </span>
+                <span className="text-[10px] font-semibold text-blue-700 bg-blue-100/70 px-2 py-0.5 rounded-full">
+                  Variant #{(variationSeed % 10) + 1}
+                </span>
+              </div>
               <span className="text-[11px] text-slate-500">
-                Choose a formal civic format or shuffle dynamic claim phrasing
+                Choose from {COMPLAINT_FORMATS.length} civic themes or click Shuffle for dynamic phrasing permutations
               </span>
             </div>
             <button
@@ -361,7 +366,7 @@ export function ComplaintPage() {
               <span>🎲 Shuffle Claims</span>
             </button>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 max-h-64 overflow-y-auto pr-1">
             {COMPLAINT_FORMATS.map((fmt) => (
               <button
                 key={fmt.id}
@@ -372,6 +377,7 @@ export function ComplaintPage() {
                     ? 'bg-blue-50 border-blue-600 text-blue-950 font-bold ring-2 ring-blue-100 shadow-2xs'
                     : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50/50'
                 }`}
+                title={fmt.description}
               >
                 <span className="font-semibold">{fmt.badge}</span>
                 <span className="text-[10px] text-slate-500 line-clamp-1 mt-0.5">{fmt.label}</span>
