@@ -10,7 +10,7 @@
  */
 
 import mongoose, { Schema, Document, Model } from 'mongoose';
-import type { ReportStatus } from '@roadsense/shared';
+import type { ReportStatus, CivicIntelligenceRecord, CitizenObservations } from '@roadsense/shared';
 
 export interface IReportDocument extends Document {
   reportId: string;
@@ -126,6 +126,13 @@ export interface IReportDocument extends Document {
       receivedAt: Date;
       messageId: string;
     };
+  };
+  civicIntelligence?: CivicIntelligenceRecord;
+  citizenObservations?: CitizenObservations;
+  approvedComplaint?: {
+    subject: string;
+    body: string;
+    approvedAt: Date;
   };
   createdAt: Date;
   updatedAt: Date;
@@ -356,6 +363,22 @@ const reportSchema = new Schema<IReportDocument>(
         receivedAt: { type: Date },
         messageId: { type: String },
       },
+    },
+    civicIntelligence: {
+      type: Schema.Types.Mixed,
+    },
+    citizenObservations: {
+      vehiclesSwerving: { type: Boolean },
+      pedestriansForcedAround: { type: Boolean },
+      waterRegularlyCovers: { type: Boolean },
+      heavyVehiclesPresent: { type: Boolean },
+      obstructsEntrance: { type: Boolean },
+      additionalNotes: { type: String },
+    },
+    approvedComplaint: {
+      subject: { type: String },
+      body: { type: String },
+      approvedAt: { type: Date },
     },
   },
   {

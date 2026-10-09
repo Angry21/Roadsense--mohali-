@@ -287,4 +287,29 @@ export const apiClient = {
       method: 'POST',
     });
   },
+
+  /**
+   * POST /api/reports/:id/intelligence
+   * Re-evaluate civic intelligence with citizen observations and update complaint draft.
+   */
+  recomputeIntelligence(
+    reportId: string,
+    data: {
+      citizenObservations?: any;
+      style?: 'standard' | 'priority_inspection' | 'accessibility_focused';
+      locationNote?: string;
+    }
+  ): Promise<{
+    ok: true;
+    reportId: string;
+    intelligence: any;
+    draft: any;
+    requestId: string;
+  }> {
+    return request(`/reports/${reportId}/intelligence`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
 };
+

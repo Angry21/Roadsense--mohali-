@@ -27,6 +27,7 @@ import type {
 import { generateComplaintDraft, canTransition } from '@roadsense/shared';
 import { ReportModel, IReportDocument } from '../models/Report.js';
 import { getDuplicateDetectionProvider } from './duplicateDetection.js';
+import { getCivicIntelligenceService } from './civicIntelligence/index.js';
 import { DatabaseError, isDBConnected } from '../db/connection.js';
 import { createAppError } from '../middleware/errorHandler.js';
 
@@ -116,20 +117,51 @@ export class MongoPersistenceService implements PersistenceService {
       };
     }
 
-    // 4. Generate initial complaint draft if not provided
-    const initialComplaint =
-      payload.complaint ||
-      generateComplaintDraft({
+    // 4. Generate context-aware complaint draft and civic intelligence record (Phases 2-8)
+    const intelService = getCivicIntelligenceService();
+    let civicIntelResult = null;
+    try {
+      civicIntelResult = await intelService.processReportIntelligence({
         reportId,
-        damageType: payload.ai.analysis.damage_type,
-        severity: payload.ai.analysis.severity,
-        description: payload.ai.analysis.description,
+        analysisId,
+        locationId,
+        analysis: payload.ai.analysis,
         location: payload.location,
         routing: payload.routing,
-        capturedAt: payload.location?.capturedAt,
-        detectionCount: payload.ai.analysis.detection_count,
-        locationSource: payload.location?.source,
+        imageDimensions: {
+          width: payload.image.width,
+          height: payload.image.height,
+        },
       });
+    } catch (intelErr) {
+      console.warn('[RoadSense Persistence] Civic intelligence fallback:', (intelErr as Error)?.message);
+    }
+
+    const initialComplaint =
+      payload.complaint ||
+      (civicIntelResult
+        ? {
+            subject: civicIntelResult.draft.subject,
+            body: civicIntelResult.draft.body,
+            locationNote: payload.location
+              ? `${payload.location.latitude.toFixed(6)}°, ${payload.location.longitude.toFixed(6)}°`
+              : undefined,
+            generatedAt: civicIntelResult.draft.generatedAt,
+            generatedByAI: true,
+            templateVersion: civicIntelResult.draft.templateVersion,
+            isEdited: false,
+          }
+        : generateComplaintDraft({
+            reportId,
+            damageType: payload.ai.analysis.damage_type,
+            severity: payload.ai.analysis.severity,
+            description: payload.ai.analysis.description,
+            location: payload.location,
+            routing: payload.routing,
+            capturedAt: payload.location?.capturedAt,
+            detectionCount: payload.ai.analysis.detection_count,
+            locationSource: payload.location?.source,
+          }));
 
     try {
       const doc = new ReportModel({
@@ -185,6 +217,7 @@ export class MongoPersistenceService implements PersistenceService {
           ...initialComplaint,
           generatedAt: new Date(initialComplaint.generatedAt),
         },
+        civicIntelligence: civicIntelResult?.intelligence,
         submission: {
           submissionConfirmedByUser: false,
         },
@@ -442,6 +475,15 @@ export class MongoPersistenceService implements PersistenceService {
                 : undefined,
             }
           : undefined,
+        civicIntelligence: doc.civicIntelligence,
+        citizenObservations: doc.citizenObservations,
+        approvedComplaint: doc.approvedComplaint
+          ? {
+              subject: doc.approvedComplaint.subject,
+              body: doc.approvedComplaint.body,
+              approvedAt: doc.approvedComplaint.approvedAt?.toISOString() || doc.updatedAt.toISOString(),
+            }
+          : undefined,
       };
     } catch (err: unknown) {
       console.error('[RoadSense Persistence] Failed to get report by id:', (err as Error)?.message);
@@ -591,6 +633,30 @@ export class MongoPersistenceService implements PersistenceService {
             doc.emailThreadId = doc.emailTrace.emailThreadId;
           }
         }
+      }
+
+      // 4. Civic Intelligence & Citizen Observations (Phase 8 & 9)
+      if (patch.civicIntelligence) {
+        doc.civicIntelligence = patch.civicIntelligence as any;
+      }
+
+      if (patch.citizenObservations) {
+        doc.citizenObservations = patch.citizenObservations as any;
+      }
+
+      if (patch.approvedComplaint) {
+        doc.approvedComplaint = {
+          subject: patch.approvedComplaint.subject,
+          body: patch.approvedComplaint.body,
+          approvedAt: new Date(patch.approvedComplaint.approvedAt || Date.now()),
+        };
+      } else if (patch.complaint) {
+        // If citizen edits complaint, preserve approved version and edited flag (Phase 8)
+        doc.approvedComplaint = {
+          subject: doc.complaint?.subject || '',
+          body: doc.complaint?.body || '',
+          approvedAt: new Date(),
+        };
       }
 
       await doc.save();

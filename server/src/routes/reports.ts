@@ -205,10 +205,85 @@ router.patch('/:id', async (req: Request, res: Response, next: NextFunction) => 
       status: updatedReport.status,
       complaint: updatedReport.complaint,
       submission: updatedReport.submission,
+      civicIntelligence: updatedReport.civicIntelligence,
+      citizenObservations: updatedReport.citizenObservations,
+      approvedComplaint: updatedReport.approvedComplaint,
       requestId,
     };
 
     res.status(200).json(responseBody);
+    return;
+  } catch (err: unknown) {
+    next(err);
+    return;
+  }
+});
+
+/**
+ * POST /api/reports/:id/intelligence
+ * Re-evaluate civic intelligence with citizen observations and update complaint draft.
+ */
+router.post('/:id/intelligence', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const requestId =
+      (res.locals['requestId'] as string) || req.headers['x-request-id']?.toString() || 'unknown';
+    const reportId = req.params['id'];
+    const installationId = getInstallationId(req);
+
+    if (!reportId || !/^RS-MHL-[A-Za-z0-9-]+$/.test(reportId)) {
+      return next(createAppError('Invalid report ID format.', 400, 'BAD_REQUEST'));
+    }
+
+    const persistenceService = getPersistenceService();
+    const existing = await persistenceService.getReportById(reportId, installationId);
+    if (!existing) {
+      return next(createAppError('Report not found.', 404, 'REPORT_NOT_FOUND'));
+    }
+
+    const { citizenObservations, style, locationNote } = req.body || {};
+
+    const intelService = (await import('../services/civicIntelligence/index.js')).getCivicIntelligenceService();
+    const intelResult = await intelService.processReportIntelligence({
+      reportId,
+      analysisId: existing.analysisId,
+      locationId: existing.locationId,
+      analysis: existing.ai.analysis,
+      location: existing.location,
+      locationNote: locationNote || existing.complaint?.locationNote,
+      routing: existing.routing,
+      imageDimensions: {
+        width: existing.image.width,
+        height: existing.image.height,
+      },
+      citizenObservations,
+      style,
+    });
+
+    // Patch report with updated draft and intelligence
+    const updated = await persistenceService.patchReport(
+      reportId,
+      {
+        complaint: {
+          subject: intelResult.draft.subject,
+          body: intelResult.draft.body,
+          locationNote: locationNote || existing.complaint?.locationNote,
+          templateVersion: intelResult.draft.templateVersion,
+          generatedByAI: true,
+          isEdited: false,
+        },
+        civicIntelligence: intelResult.intelligence,
+        citizenObservations,
+      },
+      installationId
+    );
+
+    res.status(200).json({
+      ok: true,
+      reportId: updated.reportId,
+      intelligence: intelResult.intelligence,
+      draft: intelResult.draft,
+      requestId,
+    });
     return;
   } catch (err: unknown) {
     next(err);

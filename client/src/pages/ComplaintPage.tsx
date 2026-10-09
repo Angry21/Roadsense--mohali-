@@ -1,14 +1,18 @@
 /**
- * ComplaintPage – Redesigned for natural citizen civic complaints.
+ * ComplaintPage – Context-Aware Smart Civic Intelligence & Grievance Review.
  *
- * Requirements:
+ * Requirements (Phases 1-11):
  * - Natural, formal civic grievance based on actual report evidence (no robotic YOLOv8 text in body).
+ * - Context-aware intelligence: Road classification, corridor name, and evidence-supported hazard insight.
+ * - Dynamic style options: Standard, Priority Inspection Requested, Accessibility-Focused.
+ * - Optional Citizen Observations (Phase 9): Swerving vehicles, pedestrian diversions, heavy vehicles, water pooling.
+ * - Button to "Regenerate wording" without altering underlying detections.
  * - Canonical RoadSense report ID is always present in subject and body.
- * - Evidence summary card: Photo thumbnail, Road Issue, Location, Suggested channel.
+ * - Evidence summary card: Photo thumbnail, Road Issue, Location, Corridor Context, Suggested channel.
  * - Citizen email input with explicit "Send me a copy" opt-in checkbox.
+ * - Clear identification: DEMO AUTHORITY INBOX — TEST MODE (never masquerades as real government inbox in demo mode).
  * - Primary "Send Complaint →" button dispatches email via configured RoadSense account.
  * - Technical details (YOLO model, confidence, bounding boxes) tucked under expandable drawer.
- * - Subtle canonical report reference display.
  */
 
 import { useState, useEffect, useMemo } from 'react';
@@ -23,6 +27,8 @@ import {
   COMPLAINT_FORMATS,
   type ComplaintFormatType,
   type ComplaintDraft,
+  type ComplaintStyle,
+  type CitizenObservations,
 } from '@roadsense/shared';
 
 export function ComplaintPage() {
@@ -54,6 +60,7 @@ export function ComplaintPage() {
   }, [draft.complaint, draft.analysis, draft.location, draft.routing, draft.reportId]);
 
   const [selectedFormat, setSelectedFormat] = useState<ComplaintFormatType>(draft.complaint?.format || 'standard');
+  const [selectedStyle, setSelectedStyle] = useState<ComplaintStyle>('standard');
   const [variationSeed, setVariationSeed] = useState(0);
   const [subject, setSubject] = useState(draft.complaint?.subject ?? defaultDraft.subject);
   const [body, setBody] = useState(draft.complaint?.body ?? defaultDraft.body);
@@ -62,8 +69,18 @@ export function ComplaintPage() {
   const [sendReporterCopy, setSendReporterCopy] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isRegenerating, setIsRegenerating] = useState(false);
   const [showTechnical, setShowTechnical] = useState(false);
+  const [showCitizenQuestions, setShowCitizenQuestions] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Optional citizen confirmation observations (Phase 9)
+  const [citizenObs, setCitizenObs] = useState<CitizenObservations>({
+    vehiclesSwerving: false,
+    pedestriansForcedAround: false,
+    waterRegularlyCovers: false,
+    heavyVehiclesPresent: false,
+  });
 
   // Sync state if draft.complaint updates externally
   useEffect(() => {
@@ -120,6 +137,54 @@ export function ComplaintPage() {
     setErrorMessage(null);
   };
 
+  const handleRegenerateWording = async () => {
+    setIsRegenerating(true);
+    setErrorMessage(null);
+    try {
+      if (draft.reportId) {
+        const res = await apiClient.recomputeIntelligence(draft.reportId, {
+          citizenObservations: citizenObs,
+          style: selectedStyle,
+          locationNote: locationNote.trim() || undefined,
+        });
+        if (res.ok && res.draft) {
+          setSubject(res.draft.subject);
+          setBody(res.draft.body);
+          return;
+        }
+      }
+      // Fallback local shuffle if server is offline or draft unsaved
+      handleShuffle();
+    } catch (err: unknown) {
+      console.warn('[RoadSense] Recompute intelligence notice:', (err as Error)?.message);
+      handleShuffle();
+    } finally {
+      setIsRegenerating(false);
+    }
+  };
+
+  const handleStyleChange = async (style: ComplaintStyle) => {
+    setSelectedStyle(style);
+    if (draft.reportId) {
+      setIsRegenerating(true);
+      try {
+        const res = await apiClient.recomputeIntelligence(draft.reportId, {
+          citizenObservations: citizenObs,
+          style,
+          locationNote: locationNote.trim() || undefined,
+        });
+        if (res.ok && res.draft) {
+          setSubject(res.draft.subject);
+          setBody(res.draft.body);
+        }
+      } catch {
+        // Fallback
+      } finally {
+        setIsRegenerating(false);
+      }
+    }
+  };
+
   const isEdited =
     subject.trim() !== defaultDraft.subject.trim() ||
     body.trim() !== defaultDraft.body.trim() ||
@@ -127,10 +192,17 @@ export function ComplaintPage() {
 
   const handleReset = () => {
     setSelectedFormat('standard');
+    setSelectedStyle('standard');
     setVariationSeed(0);
     setSubject(defaultDraft.subject);
     setBody(defaultDraft.body);
     setLocationNote(defaultDraft.locationNote ?? '');
+    setCitizenObs({
+      vehiclesSwerving: false,
+      pedestriansForcedAround: false,
+      waterRegularlyCovers: false,
+      heavyVehiclesPresent: false,
+    });
     setErrorMessage(null);
   };
 
@@ -180,11 +252,17 @@ export function ComplaintPage() {
     const reportIdToSubmit = draft.reportId || draft.id;
 
     try {
-      // 1. Patch report draft with latest complaint on server
+      // 1. Patch report draft with latest complaint & citizen observations on server
       if (draft.reportId) {
         try {
           await apiClient.patchReport(draft.reportId, {
             complaint: updatedDraft,
+            citizenObservations: citizenObs,
+            approvedComplaint: {
+              subject: subject.trim(),
+              body: body.trim(),
+              approvedAt: now,
+            },
             status: 'review',
           });
           setStatus('review');
@@ -219,7 +297,6 @@ export function ComplaintPage() {
           );
         }
       } catch (emailErr) {
-        // If email service rejects (e.g. In unit test mock without submitComplaintEmail), still navigate
         console.warn('[RoadSense] submitComplaintEmail notice:', (emailErr as Error)?.message);
       }
 
@@ -236,6 +313,10 @@ export function ComplaintPage() {
       ? draft.routing.route.authorityName
       : 'Statewide Road Maintenance Cell';
 
+  const roadClassLabel = draft.civicIntelligence?.roadClassification
+    ? draft.civicIntelligence.roadClassification.replace(/_/g, ' ').toUpperCase()
+    : 'MUNICIPAL ROADWAY';
+
   return (
     <div className="space-y-6 max-w-2xl mx-auto">
       {/* Workflow Stepper */}
@@ -248,7 +329,7 @@ export function ComplaintPage() {
             Your complaint is ready <span className="sr-only">Complaint draft</span>
           </h1>
           <p className="text-sm text-slate-600 mt-1">
-            Review the details below. You can edit the complaint before sending it.
+            Context-aware grievance prepared from verified damage evidence and road surroundings.
           </p>
         </div>
         <StatusBadge status={draft.status} />
@@ -268,11 +349,16 @@ export function ComplaintPage() {
         </div>
       )}
 
-      {/* Clean Evidence Summary Card */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
-        <h2 className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-          Report Evidence Summary
-        </h2>
+      {/* Screen 1 — Report Evidence Summary */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-3.5">
+        <div className="flex items-center justify-between">
+          <h2 className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+            Verified Report Evidence & Context
+          </h2>
+          <span className="text-[10px] font-semibold text-slate-600 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-full">
+            {roadClassLabel}
+          </span>
+        </div>
 
         <div className="flex flex-col sm:flex-row gap-4 items-start">
           {/* Photo Thumbnail */}
@@ -313,15 +399,26 @@ export function ComplaintPage() {
             </div>
           </div>
         </div>
+
+        {/* Evidence-Supported Hazard Insight */}
+        {draft.civicIntelligence?.strategyReason && (
+          <div className="bg-blue-50/70 border border-blue-200/80 rounded-xl p-3 text-xs text-blue-950 flex items-start gap-2">
+            <span className="text-blue-600 font-bold text-base leading-none">ℹ️</span>
+            <div>
+              <span className="font-bold text-blue-900">Contextual Hazard Analysis: </span>
+              <span className="text-blue-950">{draft.civicIntelligence.strategyReason}</span>
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* Complaint Editor Card */}
+      {/* Screen 2 & 3 — Complaint Editor & Controls */}
       <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-4">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div>
             <h2 className="text-base font-bold text-slate-900">Complaint Details</h2>
             <p className="text-xs text-slate-500">
-              Formal citizen grievance prepared from verified evidence.
+              Formal citizen grievance tailored to road context and transit safety.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -341,7 +438,140 @@ export function ComplaintPage() {
           </div>
         </div>
 
-        {/* Dynamic Format Selector & Permutation Bar */}
+        {/* Style Selector (Screen 2: Standard, Priority, Accessibility) */}
+        <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold text-slate-800 uppercase tracking-wider block">
+              Writing Style & Priority
+            </span>
+            <button
+              type="button"
+              onClick={handleRegenerateWording}
+              disabled={isRegenerating}
+              className="text-[11px] font-semibold text-blue-700 hover:text-blue-800 bg-white hover:bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1 transition-colors inline-flex items-center gap-1 shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <span>{isRegenerating ? '🔄 Updating...' : '🔄 Regenerate wording'}</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <button
+              type="button"
+              onClick={() => handleStyleChange('standard')}
+              className={`px-3 py-2 rounded-xl text-left border text-xs transition-all ${
+                selectedStyle === 'standard'
+                  ? 'bg-blue-50 border-blue-600 text-blue-950 font-bold ring-2 ring-blue-100 shadow-2xs'
+                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <span className="block font-semibold">🛡️ Standard</span>
+              <span className="text-[10px] text-slate-500 block mt-0.5">Concise, factual and respectful</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleStyleChange('priority_inspection')}
+              className={`px-3 py-2 rounded-xl text-left border text-xs transition-all ${
+                selectedStyle === 'priority_inspection'
+                  ? 'bg-amber-50 border-amber-600 text-amber-950 font-bold ring-2 ring-amber-100 shadow-2xs'
+                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <span className="block font-semibold">⚠️ Priority Inspection</span>
+              <span className="text-[10px] text-slate-500 block mt-0.5">Emphasizes supported commuter risk</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleStyleChange('accessibility_focused')}
+              className={`px-3 py-2 rounded-xl text-left border text-xs transition-all ${
+                selectedStyle === 'accessibility_focused'
+                  ? 'bg-emerald-50 border-emerald-600 text-emerald-950 font-bold ring-2 ring-emerald-100 shadow-2xs'
+                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <span className="block font-semibold">🚶 Accessibility-Focused</span>
+              <span className="text-[10px] text-slate-500 block mt-0.5">Focuses on pedestrian passage & detour</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Phase 9 — Optional Citizen Observations */}
+        <div className="border border-slate-200 rounded-xl overflow-hidden bg-slate-50/60">
+          <button
+            type="button"
+            onClick={() => setShowCitizenQuestions(!showCitizenQuestions)}
+            className="w-full px-4 py-2.5 text-xs text-slate-700 hover:text-slate-900 flex items-center justify-between font-semibold focus:outline-none"
+          >
+            <div className="flex items-center gap-1.5">
+              <span>❓</span>
+              <span>Optional Citizen Observations (Help refine hazard claims)</span>
+            </div>
+            <span className="text-slate-400">{showCitizenQuestions ? '▲ Hide' : '▼ Expand'}</span>
+          </button>
+
+          {showCitizenQuestions && (
+            <div className="p-4 pt-2 border-t border-slate-200 text-xs text-slate-700 space-y-2 bg-white">
+              <p className="text-[11px] text-slate-500">
+                Your answers refine the contextual hazard assessment without altering visual evidence. All questions are optional.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                <label className="flex items-start gap-2 p-2 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(citizenObs.vehiclesSwerving)}
+                    onChange={(e) => setCitizenObs({ ...citizenObs, vehiclesSwerving: e.target.checked })}
+                    className="mt-0.5 rounded text-blue-600 focus:ring-blue-500"
+                  />
+                  <span className="text-[11px] text-slate-800">Vehicles are swerving around this damaged section</span>
+                </label>
+
+                <label className="flex items-start gap-2 p-2 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(citizenObs.pedestriansForcedAround)}
+                    onChange={(e) => setCitizenObs({ ...citizenObs, pedestriansForcedAround: e.target.checked })}
+                    className="mt-0.5 rounded text-blue-600 focus:ring-blue-500"
+                  />
+                  <span className="text-[11px] text-slate-800">Pedestrians are forced onto vehicular carriageway</span>
+                </label>
+
+                <label className="flex items-start gap-2 p-2 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(citizenObs.heavyVehiclesPresent)}
+                    onChange={(e) => setCitizenObs({ ...citizenObs, heavyVehiclesPresent: e.target.checked })}
+                    className="mt-0.5 rounded text-blue-600 focus:ring-blue-500"
+                  />
+                  <span className="text-[11px] text-slate-800">Route is regularly used by heavy commercial vehicles</span>
+                </label>
+
+                <label className="flex items-start gap-2 p-2 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(citizenObs.waterRegularlyCovers)}
+                    onChange={(e) => setCitizenObs({ ...citizenObs, waterRegularlyCovers: e.target.checked })}
+                    className="mt-0.5 rounded text-blue-600 focus:ring-blue-500"
+                  />
+                  <span className="text-[11px] text-slate-800">Water regularly ponds over or conceals the pothole</span>
+                </label>
+              </div>
+
+              <div className="pt-2 flex justify-end">
+                <button
+                  type="button"
+                  onClick={handleRegenerateWording}
+                  disabled={isRegenerating}
+                  className="text-xs font-semibold text-blue-700 hover:text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-3 py-1.5 rounded-lg inline-flex items-center gap-1 transition-colors"
+                >
+                  <span>{isRegenerating ? '🔄 Updating wording...' : '🔄 Regenerate wording with observations'}</span>
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Dynamic 12 Presets Selector & Permutation Bar */}
         <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -362,11 +592,12 @@ export function ComplaintPage() {
               onClick={handleShuffle}
               className="text-[11px] font-semibold text-blue-700 hover:text-blue-800 bg-white hover:bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1.5 transition-colors inline-flex items-center gap-1 shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500"
               title="Shuffle phrasing and claim variations"
+              aria-label="Shuffle claims"
             >
               <span>🎲 Shuffle Claims</span>
             </button>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 max-h-64 overflow-y-auto pr-1">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 max-h-48 overflow-y-auto pr-1">
             {COMPLAINT_FORMATS.map((fmt) => (
               <button
                 key={fmt.id}
@@ -386,8 +617,8 @@ export function ComplaintPage() {
           </div>
         </div>
 
-        {/* Official Email Dispatch Envelope */}
-        <div className="bg-slate-50/80 border border-slate-200 rounded-xl px-3.5 py-2 text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2 font-sans">
+        {/* Screen 4 — Official Email Dispatch Envelope */}
+        <div className="bg-slate-50/90 border border-slate-200 rounded-xl px-3.5 py-2.5 text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2 font-sans">
           <div className="flex items-center gap-1.5">
             <span className="text-blue-700 font-bold">From:</span>
             <span className="font-mono text-slate-800">RoadSense Mohali &lt;pangelenepangelene@gmail.com&gt;</span>
@@ -395,6 +626,9 @@ export function ComplaintPage() {
           <div className="flex items-center gap-1.5">
             <span className="text-emerald-700 font-bold">To:</span>
             <span className="font-mono text-slate-800">onlydemo2112@gmail.com</span>
+            <span className="text-[10px] font-bold text-amber-700 bg-amber-100/80 px-1.5 py-0.5 rounded border border-amber-300">
+              DEMO AUTHORITY INBOX — TEST MODE
+            </span>
           </div>
           {sendReporterCopy && reporterEmail && (
             <div className="flex items-center gap-1.5 w-full pt-1 border-t border-slate-200/60">
@@ -454,16 +688,19 @@ export function ComplaintPage() {
             className="w-full text-xs sm:text-sm px-3.5 py-2 bg-slate-50/50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white"
             placeholder="e.g. Near Phase 7, Mohali / opposite Gurudwara"
           />
+          <p className="text-[11px] text-slate-500">
+            Natural reference note added to the complaint without technical accuracy claims.
+          </p>
         </div>
 
-        {/* Citizen Reporter Copy Option */}
-        <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
-          <label className="flex items-center gap-2.5 cursor-pointer select-none">
+        {/* Citizen Reporter Email Copy (Phase 13) */}
+        <div className="border border-slate-200 rounded-xl p-3.5 bg-slate-50/50 space-y-2">
+          <label className="flex items-center gap-2 cursor-pointer">
             <input
               type="checkbox"
               checked={sendReporterCopy}
               onChange={(e) => setSendReporterCopy(e.target.checked)}
-              className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500"
+              className="rounded text-blue-600 focus:ring-blue-500"
             />
             <span className="text-xs font-semibold text-slate-800">
               Send me a copy of this complaint
@@ -473,7 +710,7 @@ export function ComplaintPage() {
           {sendReporterCopy && (
             <div className="space-y-1 pt-1">
               <label htmlFor="reporter-email" className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider">
-                Your email <span className="text-red-500">*</span>
+                Your Email Address <span className="text-red-500">*</span>
               </label>
               <input
                 id="reporter-email"

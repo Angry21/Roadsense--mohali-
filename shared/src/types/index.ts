@@ -1,3 +1,5 @@
+import type { CivicIntelligenceRecord, CitizenObservations } from './civicIntelligence.js';
+
 // ─── Report lifecycle status ──────────────────────────────────────────────────
 export type ReportStatus =
   | 'created'
@@ -396,6 +398,13 @@ export interface ReportPatchRequest {
   status?: ReportStatus;
   complaint?: Partial<ComplaintDraft>;
   submission?: Partial<SubmissionData>;
+  civicIntelligence?: Partial<CivicIntelligenceRecord>;
+  citizenObservations?: Partial<CitizenObservations>;
+  approvedComplaint?: {
+    subject: string;
+    body: string;
+    approvedAt: string;
+  };
 }
 
 export interface ReportPatchResponse {
@@ -404,6 +413,13 @@ export interface ReportPatchResponse {
   status: ReportStatus;
   complaint?: ComplaintDraft;
   submission?: SubmissionData;
+  civicIntelligence?: CivicIntelligenceRecord;
+  citizenObservations?: CitizenObservations;
+  approvedComplaint?: {
+    subject: string;
+    body: string;
+    approvedAt: string;
+  };
   requestId: string;
 }
 
@@ -434,6 +450,13 @@ export interface ReportDetailResponse {
     complaint?: ComplaintDraft;
     submission?: SubmissionData;
     emailTrace?: EmailTraceData;
+    civicIntelligence?: CivicIntelligenceRecord;
+    citizenObservations?: CitizenObservations;
+    approvedComplaint?: {
+      subject: string;
+      body: string;
+      approvedAt: string;
+    };
   };
   requestId: string;
 }
@@ -459,6 +482,13 @@ export interface ReportDraft {
   duplicate: DuplicateCheckResult | null;
   complaint: ComplaintDraft | null;
   submission: SubmissionData | null;
+  civicIntelligence?: CivicIntelligenceRecord | null;
+  citizenObservations?: CitizenObservations | null;
+  approvedComplaint?: {
+    subject: string;
+    body: string;
+    approvedAt: string;
+  } | null;
   status: ReportStatus;
   createdAt: string;
   updatedAt: string;
@@ -503,4 +533,6 @@ export function transitionReport(draft: ReportDraft, newStatus: ReportStatus): R
     updatedAt: new Date().toISOString(),
   };
 }
+
+export * from './civicIntelligence.js';
 
