@@ -210,6 +210,7 @@ export interface EmailTraceData {
   recipient?: string;
   reporterEmail?: string;
   sendReporterCopy?: boolean;
+  reporterBcc?: string;
   sentAt?: string; // ISO-8601
   provider?: string;
   status: EmailDeliveryStatus;

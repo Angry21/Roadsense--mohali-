@@ -744,7 +744,7 @@ export function ComplaintPage() {
               className="rounded text-blue-600 focus:ring-blue-500"
             />
             <span className="text-xs font-semibold text-slate-800">
-              Send me a copy of this complaint
+              Send me a private copy of this complaint (BCC)
             </span>
           </label>
 
@@ -762,7 +762,7 @@ export function ComplaintPage() {
                 className="w-full text-xs sm:text-sm px-3.5 py-2 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
               <p className="text-[11px] text-slate-500">
-                Your email is used only to send you a CC copy and forward authority updates.
+                🔒 <strong>Privacy Protected:</strong> Your email is added via <strong>BCC</strong> so the municipal authority cannot see your email address. RoadSense will also forward any official responses from the authority to this inbox.
               </p>
             </div>
           )}

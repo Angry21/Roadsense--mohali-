@@ -230,12 +230,12 @@ async function runDemonstration() {
     });
 
     console.log('\n[Email Dispatch Succeeded]');
-    console.log(`  • Message ID:         ${sendResult.messageId}`);
-    console.log(`  • Thread ID:          ${sendResult.threadId}`);
-    console.log(`  • Sent Recipient:     ${sendResult.recipient}`);
-    console.log(`  • CC (Reporter Copy): ${sendResult.cc}`);
-    console.log(`  • Timestamp:          ${sendResult.sentAt}`);
-    console.log(`  • Attachment:         ${sampleImgName} (${(sampleImgBuffer.length / 1024).toFixed(1)} KB attached)`);
+    console.log(`  • Message ID:                 ${sendResult.messageId}`);
+    console.log(`  • Thread ID:                  ${sendResult.threadId}`);
+    console.log(`  • Sent Recipient (Authority): ${sendResult.recipient}`);
+    console.log(`  • BCC (Resident Privacy Copy): ${sendResult.bcc} (Authority cannot see resident email)`);
+    console.log(`  • Timestamp:                  ${sendResult.sentAt}`);
+    console.log(`  • Attachment:                 ${sampleImgName} (${(sampleImgBuffer.length / 1024).toFixed(1)} KB attached)`);
 
     // Lock report as submitted with approved complaint
     reportDoc.status = 'submitted_by_user';
@@ -251,6 +251,7 @@ async function runDemonstration() {
       emailThreadId: sendResult.threadId,
       recipient: sendResult.recipient,
       reporterEmail,
+      reporterBcc: sendResult.bcc,
       sendReporterCopy: true,
       sentAt: new Date(sendResult.sentAt),
       provider: sendResult.provider,
@@ -289,6 +290,9 @@ async function runDemonstration() {
     console.log(`  • Reply Content:      "${match.body}"`);
 
     // Update report with received response
+    if (!reportDoc.emailTrace) {
+      throw new Error('Expected reportDoc.emailTrace to be defined');
+    }
     reportDoc.emailTrace.status = 'AUTHORITY_RESPONSE_RECEIVED';
     reportDoc.emailTrace.authorityResponse = {
       sender: match.sender,

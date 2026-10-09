@@ -47,7 +47,8 @@ export class DemoEmailProvider implements EmailProvider {
       messageId,
       threadId,
       recipient: options.recipient,
-      cc: options.sendReporterCopy && options.reporterEmail ? options.reporterEmail : undefined,
+      cc: undefined,
+      bcc: options.sendReporterCopy && options.reporterEmail ? options.reporterEmail : undefined,
       sentAt,
       provider: this.name,
     };

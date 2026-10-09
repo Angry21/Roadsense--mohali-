@@ -228,7 +228,8 @@ describe('RoadSense Data Integrity & Email Automation Verification (Phase 22)', 
     expect(sendResult.messageId).toContain(reportId);
     expect(sendResult.threadId).toMatch(/^RS-THREAD-[a-f0-9]+$/);
     expect(sendResult.recipient).toBe('roadsense.mohali.demo@gmail.com');
-    expect(sendResult.cc).toBe('citizen@example.com');
+    expect(sendResult.bcc).toBe('citizen@example.com');
+    expect(sendResult.cc).toBeUndefined();
     expect(sendResult.provider).toBe('demo-email-provider');
   });
 

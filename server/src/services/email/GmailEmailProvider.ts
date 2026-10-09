@@ -60,9 +60,9 @@ export class GmailEmailProvider implements EmailProvider {
       },
     };
 
-    // Phase 13: Reporter Copy with explicit consent
+    // Citizen Privacy Safeguard: Reporter copy is sent via BCC so the authority cannot see the resident's email
     if (options.sendReporterCopy && options.reporterEmail) {
-      mailOptions.cc = options.reporterEmail;
+      mailOptions.bcc = options.reporterEmail;
     }
 
     // Phase 12: Attach original road image evidence
@@ -84,6 +84,7 @@ export class GmailEmailProvider implements EmailProvider {
         threadId,
         recipient: options.recipient,
         cc: typeof mailOptions.cc === 'string' ? mailOptions.cc : undefined,
+        bcc: typeof mailOptions.bcc === 'string' ? mailOptions.bcc : undefined,
         sentAt,
         provider: this.name,
       };

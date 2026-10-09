@@ -28,6 +28,7 @@ export interface SendComplaintResult {
   threadId: string;
   recipient: string;
   cc?: string;
+  bcc?: string;
   sentAt: string; // ISO-8601
   provider: string;
 }

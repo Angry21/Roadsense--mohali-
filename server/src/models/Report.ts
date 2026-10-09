@@ -116,6 +116,7 @@ export interface IReportDocument extends Document {
     recipient?: string;
     reporterEmail?: string;
     sendReporterCopy?: boolean;
+    reporterBcc?: string;
     sentAt?: Date;
     provider?: string;
     status: 'EMAIL_PENDING' | 'EMAIL_SENT' | 'AWAITING_RESPONSE' | 'AUTHORITY_RESPONSE_RECEIVED' | 'EMAIL_FAILED';
@@ -343,6 +344,7 @@ const reportSchema = new Schema<IReportDocument>(
       recipient: { type: String },
       reporterEmail: { type: String },
       sendReporterCopy: { type: Boolean, default: false },
+      reporterBcc: { type: String },
       sentAt: { type: Date },
       provider: { type: String },
       status: {
