@@ -31,7 +31,7 @@ export class GmailEmailProvider implements EmailProvider {
         service: 'gmail',
         auth: {
           user: config.gmailUser,
-          pass: config.gmailAppPassword,
+          pass: config.gmailAppPassword.replace(/\s+/g, ''),
         },
       });
     }
