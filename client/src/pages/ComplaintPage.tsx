@@ -20,6 +20,8 @@ import { WorkflowStepper } from '../components/common/WorkflowStepper';
 import {
   generateComplaintDraft,
   formatDamageType,
+  COMPLAINT_FORMATS,
+  type ComplaintFormatType,
   type ComplaintDraft,
 } from '@roadsense/shared';
 
@@ -51,6 +53,8 @@ export function ComplaintPage() {
     });
   }, [draft.complaint, draft.analysis, draft.location, draft.routing, draft.reportId]);
 
+  const [selectedFormat, setSelectedFormat] = useState<ComplaintFormatType>(draft.complaint?.format || 'standard');
+  const [variationSeed, setVariationSeed] = useState(0);
   const [subject, setSubject] = useState(draft.complaint?.subject ?? defaultDraft.subject);
   const [body, setBody] = useState(draft.complaint?.body ?? defaultDraft.body);
   const [locationNote, setLocationNote] = useState(draft.complaint?.locationNote ?? defaultDraft.locationNote ?? '');
@@ -69,8 +73,52 @@ export function ComplaintPage() {
       if (draft.complaint.locationNote) {
         setLocationNote(draft.complaint.locationNote);
       }
+      if (draft.complaint.format) {
+        setSelectedFormat(draft.complaint.format);
+      }
     }
   }, [draft.complaint]);
+
+  const handleFormatChange = (newFormat: ComplaintFormatType) => {
+    setSelectedFormat(newFormat);
+    const newDraft = generateComplaintDraft({
+      damageType: draft.analysis?.damage_type ?? null,
+      severity: draft.analysis?.severity ?? null,
+      description: draft.analysis?.description ?? 'Road surface damage reported.',
+      location: draft.location,
+      routing: draft.routing,
+      reportId: draft.reportId,
+      detectionCount: draft.analysis?.detection_count ?? (draft.analysis?.boxes?.length ?? 1),
+      locationSource: draft.location?.source,
+      locationNote: locationNote.trim() || undefined,
+      format: newFormat,
+      variationIndex: variationSeed,
+    });
+    setSubject(newDraft.subject);
+    setBody(newDraft.body);
+    setErrorMessage(null);
+  };
+
+  const handleShuffle = () => {
+    const nextSeed = variationSeed + 1;
+    setVariationSeed(nextSeed);
+    const newDraft = generateComplaintDraft({
+      damageType: draft.analysis?.damage_type ?? null,
+      severity: draft.analysis?.severity ?? null,
+      description: draft.analysis?.description ?? 'Road surface damage reported.',
+      location: draft.location,
+      routing: draft.routing,
+      reportId: draft.reportId,
+      detectionCount: draft.analysis?.detection_count ?? (draft.analysis?.boxes?.length ?? 1),
+      locationSource: draft.location?.source,
+      locationNote: locationNote.trim() || undefined,
+      format: selectedFormat,
+      variationIndex: nextSeed,
+    });
+    setSubject(newDraft.subject);
+    setBody(newDraft.body);
+    setErrorMessage(null);
+  };
 
   const isEdited =
     subject.trim() !== defaultDraft.subject.trim() ||
@@ -78,6 +126,8 @@ export function ComplaintPage() {
     locationNote.trim() !== (defaultDraft.locationNote ?? '').trim();
 
   const handleReset = () => {
+    setSelectedFormat('standard');
+    setVariationSeed(0);
     setSubject(defaultDraft.subject);
     setBody(defaultDraft.body);
     setLocationNote(defaultDraft.locationNote ?? '');
@@ -122,6 +172,7 @@ export function ComplaintPage() {
       generatedByAI: true,
       isEdited,
       editedAt: isEdited ? now : undefined,
+      format: selectedFormat,
     };
 
     setComplaint(updatedDraft);
@@ -288,6 +339,63 @@ export function ComplaintPage() {
               <span>{isCopied ? '✓ Copied!' : '📋 Copy text'}</span>
             </button>
           </div>
+        </div>
+
+        {/* Dynamic Format Selector & Permutation Bar */}
+        <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="text-[11px] font-bold text-slate-800 uppercase tracking-wider block">
+                Draft Style & Grievance Format
+              </span>
+              <span className="text-[11px] text-slate-500">
+                Choose a formal civic format or shuffle dynamic claim phrasing
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleShuffle}
+              className="text-[11px] font-semibold text-blue-700 hover:text-blue-800 bg-white hover:bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1.5 transition-colors inline-flex items-center gap-1 shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+              title="Shuffle phrasing and claim variations"
+            >
+              <span>🎲 Shuffle Claims</span>
+            </button>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {COMPLAINT_FORMATS.map((fmt) => (
+              <button
+                key={fmt.id}
+                type="button"
+                onClick={() => handleFormatChange(fmt.id)}
+                className={`px-3 py-2 rounded-xl text-left border transition-all text-xs flex flex-col justify-between ${
+                  selectedFormat === fmt.id
+                    ? 'bg-blue-50 border-blue-600 text-blue-950 font-bold ring-2 ring-blue-100 shadow-2xs'
+                    : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50/50'
+                }`}
+              >
+                <span className="font-semibold">{fmt.badge}</span>
+                <span className="text-[10px] text-slate-500 line-clamp-1 mt-0.5">{fmt.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Official Email Dispatch Envelope */}
+        <div className="bg-slate-50/80 border border-slate-200 rounded-xl px-3.5 py-2 text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2 font-sans">
+          <div className="flex items-center gap-1.5">
+            <span className="text-blue-700 font-bold">From:</span>
+            <span className="font-mono text-slate-800">RoadSense Mohali &lt;pangelenepangelene@gmail.com&gt;</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="text-emerald-700 font-bold">To:</span>
+            <span className="font-mono text-slate-800">onlydemo2112@gmail.com</span>
+          </div>
+          {sendReporterCopy && reporterEmail && (
+            <div className="flex items-center gap-1.5 w-full pt-1 border-t border-slate-200/60">
+              <span className="text-purple-700 font-bold">CC:</span>
+              <span className="font-mono text-slate-800">{reporterEmail} (Citizen Copy)</span>
+            </div>
+          )}
         </div>
 
         {/* Validation error */}

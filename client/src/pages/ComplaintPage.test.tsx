@@ -204,4 +204,30 @@ describe('ComplaintPage Component', () => {
       expect(screen.getByText('Handoff Page')).toBeInTheDocument();
     });
   });
+
+  it('allows switching between dynamic grievance formats', () => {
+    renderComplaintPage();
+    const urgentButton = screen.getByText(/urgent safety/i);
+    fireEvent.click(urgentButton);
+
+    const bodyInput = screen.getByLabelText(/complaint message/i) as HTMLTextAreaElement;
+    expect(bodyInput.value).toContain('Safety Impact Claims:');
+    expect(bodyInput.value).toContain('Two-Wheeler Hazard');
+  });
+
+  it('allows shuffling dynamic claim phrasing with the Shuffle Claims button', () => {
+    renderComplaintPage();
+    const shuffleButton = screen.getByRole('button', { name: /shuffle claims/i });
+    const bodyInput = screen.getByLabelText(/complaint message/i) as HTMLTextAreaElement;
+
+    fireEvent.click(shuffleButton);
+    expect(bodyInput.value).toBeDefined();
+    expect(bodyInput.value).toContain('RS-MHL-2026-001');
+  });
+
+  it('displays the official email dispatch route envelope preview', () => {
+    renderComplaintPage();
+    expect(screen.getByText(/pangelenepangelene@gmail.com/i)).toBeInTheDocument();
+    expect(screen.getByText(/onlydemo2112@gmail.com/i)).toBeInTheDocument();
+  });
 });

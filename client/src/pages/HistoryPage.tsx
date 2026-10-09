@@ -21,6 +21,7 @@ export function HistoryPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [expandedReportId, setExpandedReportId] = useState<string | null>(null);
+  const [actionLoading, setActionLoading] = useState<string | null>(null);
 
   const fetchReports = useCallback(async () => {
     setIsLoading(true);
@@ -38,6 +39,30 @@ export function HistoryPage() {
       }
     }
   }, []);
+
+  const handleSimulateReply = async (reportId: string, formatId?: string) => {
+    setActionLoading(reportId);
+    try {
+      await apiClient.simulateReply(reportId, undefined, undefined, formatId);
+      await fetchReports();
+    } catch (err) {
+      console.error('Failed to simulate reply:', err);
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleSyncReplies = async () => {
+    setActionLoading('sync');
+    try {
+      await apiClient.syncReplies();
+      await fetchReports();
+    } catch (err) {
+      console.error('Failed to sync replies:', err);
+    } finally {
+      setActionLoading(null);
+    }
+  };
 
   useEffect(() => {
     void fetchReports();
@@ -391,13 +416,45 @@ export function HistoryPage() {
                               {report.emailTrace.authorityResponse.body}
                             </div>
                             {report.emailTrace.sendReporterCopy && report.emailTrace.reporterEmail && (
-                              <div className="text-[11px] text-emerald-700 font-medium flex items-center gap-1.5 pt-1">
-                                <span>✓</span>
-                                <span>Forwarded to reporter copy ({report.emailTrace.reporterEmail}) by RoadSense</span>
+                              <div className="mt-2 text-[11px] bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-lg p-2.5 space-y-1">
+                                <div className="flex items-center gap-1.5 font-bold text-emerald-800">
+                                  <span>✓</span>
+                                  <span>Official Government Response Forwarded to Citizen</span>
+                                </div>
+                                <div className="text-[10px] text-slate-600">
+                                  Forwarded from <span className="font-mono font-semibold text-slate-800">RoadSense Mohali &lt;pangelenepangelene@gmail.com&gt;</span> to <span className="font-mono font-semibold text-slate-800">{report.emailTrace.reporterEmail}</span>
+                                </div>
                               </div>
                             )}
                           </div>
                         )}
+
+                        {/* Interactive Simulation / Sync Buttons for Demonstration */}
+                        <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] text-slate-500 font-medium">
+                            Live Demo Testing:
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleSimulateReply(report.reportId)}
+                              disabled={actionLoading === report.reportId}
+                              className="text-xs bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-semibold px-3 py-1.5 rounded-lg transition-colors inline-flex items-center gap-1 disabled:opacity-50"
+                              title="Simulate official government authority response"
+                            >
+                              <span>{actionLoading === report.reportId ? 'Simulating…' : '📨 Simulate Government Reply'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSyncReplies()}
+                              disabled={actionLoading === 'sync'}
+                              className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 font-semibold px-2.5 py-1.5 rounded-lg transition-colors inline-flex items-center gap-1 disabled:opacity-50"
+                              title="Check authority inbox for incoming replies"
+                            >
+                              <span>{actionLoading === 'sync' ? 'Syncing…' : '🔄 Sync Replies'}</span>
+                            </button>
+                          </div>
+                        </div>
                       </div>
                     )}
 

@@ -417,9 +417,10 @@ describe('RoadSense Data Integrity & Email Automation Verification (Phase 22)', 
     const notifications = demoProvider.getNotifications();
     expect(notifications.length).toBeGreaterThanOrEqual(1);
     const forwarded = notifications.find((n) => n.to === citizenEmail);
-    expect(forwarded).toBeDefined();
-    expect(forwarded!.subject).toBe(`RoadSense Update – ${targetReportId}`);
-    expect(forwarded!.body).toContain('This response is being forwarded to you by RoadSense.');
+    expect(forwarded!.subject).toContain('Official Government Response');
+    expect(forwarded!.subject).toContain(targetReportId);
+    expect(forwarded!.body).toContain('This is an official reply from the government authority');
+    expect(forwarded!.body).toContain('This response is being forwarded to you by RoadSense');
     expect(forwarded!.body).toContain('Your complaint has been received for demonstration purposes.');
   });
 });

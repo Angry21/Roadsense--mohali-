@@ -157,6 +157,8 @@ export interface RouteResponseUnrouted {
 export type RouteResponse = RouteResponseSuccess | RouteResponseUnrouted;
 
 // ─── Complaint ────────────────────────────────────────────────────────────────
+export type ComplaintFormatType = 'standard' | 'urgent_safety' | 'formal_petition' | 'commuter_damage';
+
 export interface ComplaintDraft {
   complaintId?: string;
   subject: string;
@@ -167,6 +169,7 @@ export interface ComplaintDraft {
   templateVersion?: string;
   isEdited?: boolean;
   editedAt?: string; // ISO-8601
+  format?: ComplaintFormatType;
 }
 
 export type SubmissionMethod = 'portal' | 'email' | 'phone' | 'whatsapp' | 'other';

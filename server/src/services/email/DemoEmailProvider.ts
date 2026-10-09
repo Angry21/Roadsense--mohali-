@@ -13,6 +13,7 @@
  */
 
 import crypto from 'crypto';
+import { config } from '../../config/index.js';
 import type {
   EmailProvider,
   SendComplaintOptions,
@@ -55,11 +56,13 @@ export class DemoEmailProvider implements EmailProvider {
     return result;
   }
 
-  private notifications: Array<{ to: string; subject: string; body: string; sentAt: string; messageId: string }> = [];
+  private notifications: Array<{ from: string; to: string; subject: string; body: string; sentAt: string; messageId: string }> = [];
 
   async sendNotification(options: { to: string; subject: string; body: string }): Promise<{ messageId: string }> {
     const messageId = `<RS-UPDATE-${crypto.randomBytes(6).toString('hex')}@demo.roadsense.mohali>`;
+    const from = `"${config.senderName}" <${config.gmailUser || 'pangelenepangelene@gmail.com'}>`;
     this.notifications.push({
+      from,
       to: options.to,
       subject: options.subject,
       body: options.body,

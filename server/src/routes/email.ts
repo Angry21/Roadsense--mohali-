@@ -14,13 +14,29 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { ReportModel } from '../models/Report.js';
 import { createAppError } from '../middleware/errorHandler.js';
 import { getImageBuffer } from '../services/imageStorage.js';
+import { config } from '../config/index.js';
 import {
   getEmailProvider,
   getDemoEmailProvider,
   getAuthorityRecipient,
 } from '../services/email/index.js';
+import {
+  getDynamicAuthorityResponse,
+  AUTHORITY_RESPONSE_TEMPLATES,
+} from '@roadsense/shared';
 
 const router = Router();
+
+/**
+ * GET /api/email/reply-templates
+ * Retrieve available dynamic authority response formats.
+ */
+router.get('/reply-templates', (_req: Request, res: Response) => {
+  res.status(200).json({
+    ok: true,
+    templates: AUTHORITY_RESPONSE_TEMPLATES,
+  });
+});
 
 /**
  * GET /api/email/authority-recipient
@@ -216,10 +232,12 @@ router.post('/sync-replies', async (_req: Request, res: Response, next: NextFunc
         // Section 16: Forward response to citizen via RoadSense sending account
         if (doc.emailTrace.reporterEmail && doc.emailTrace.sendReporterCopy) {
           try {
+            const authorityName = doc.routing?.authorityName || 'Municipal Authority SAS Nagar';
+            const senderAddress = config.gmailUser || 'pangelenepangelene@gmail.com';
             await emailProvider.sendNotification({
               to: doc.emailTrace.reporterEmail,
-              subject: `RoadSense Update – ${doc.reportId}`,
-              body: `Hello,\n\nThere is an update regarding your RoadSense report.\n\nReport ID:\n${doc.reportId}\n\nResponse received from the reporting channel:\n\n"${match.body}"\n\nThis response is being forwarded to you by RoadSense.\n\nRegards,\nRoadSense\nMohali Road Reporting`,
+              subject: `Official Government Response – RoadSense Update – ${doc.reportId}`,
+              body: `Dear Citizen,\n\nThis is an official reply from the government authority regarding your RoadSense road damage report (${doc.reportId}).\n\nReporting Authority:\n${authorityName}\n\nOfficial Government Response:\n"${match.body}"\n\nThis response is being forwarded to you by RoadSense from the designated authority inbox (${match.sender}) and recorded in the RoadSense civic tracking registry.\n\nRoadSense Reference:\n${doc.reportId}\n\nRegards,\nRoadSense Mohali\nCivic Grievance & Infrastructure Redressal Desk\n(${senderAddress})`,
             });
           } catch (forwardErr) {
             console.warn('[RoadSense] Failed to forward authority reply to citizen:', forwardErr);
@@ -247,7 +265,13 @@ router.post('/sync-replies', async (_req: Request, res: Response, next: NextFunc
  */
 router.post('/simulate-reply', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { reportId, body, subject, from = 'Demo Authority Inbox <onlydemo2112@gmail.com>' } = req.body || {};
+    const {
+      reportId,
+      body,
+      subject,
+      formatId,
+      from = 'Demo Authority Inbox <onlydemo2112@gmail.com>',
+    } = req.body || {};
 
     if (!reportId) {
       return next(createAppError('reportId is required to simulate a reply.', 400, 'BAD_REQUEST'));
@@ -258,18 +282,20 @@ router.post('/simulate-reply', async (req: Request, res: Response, next: NextFun
       return next(createAppError('Report not found.', 404, 'REPORT_NOT_FOUND'));
     }
 
+    const authorityName = doc.routing?.authorityName || 'Municipal Authority SAS Nagar';
     const demoProvider = getDemoEmailProvider();
     const replySubject = subject || `Re: Road Damage Complaint – ${doc.reportId}`;
-    const replyBody =
-      body ||
-      'Your complaint has been received for demonstration purposes. The reported road location has been noted for review.';
+
+    // Generate dynamic authority response if not provided explicitly
+    const resolvedBody =
+      body || getDynamicAuthorityResponse(doc.reportId, formatId, authorityName).body;
 
     // Enqueue reply in demo mailbox
     demoProvider.enqueueIncomingReply({
       from,
       to: 'onlydemo2112@gmail.com',
       subject: replySubject,
-      body: replyBody,
+      body: resolvedBody,
       threadId: doc.emailThreadId,
       inReplyTo: doc.emailMessageId,
     });
@@ -296,10 +322,11 @@ router.post('/simulate-reply', async (req: Request, res: Response, next: NextFun
         // Section 16: Forward demo response to reporter via RoadSense sending account
         if (doc.emailTrace.reporterEmail && doc.emailTrace.sendReporterCopy) {
           try {
+            const senderAddress = config.gmailUser || 'pangelenepangelene@gmail.com';
             await demoProvider.sendNotification({
               to: doc.emailTrace.reporterEmail,
-              subject: `RoadSense Update – ${doc.reportId}`,
-              body: `Hello,\n\nThere is an update regarding your RoadSense report.\n\nReport ID:\n${doc.reportId}\n\nResponse received from the reporting channel:\n\n"${match.body}"\n\nThis response is being forwarded to you by RoadSense.\n\nRegards,\nRoadSense\nMohali Road Reporting`,
+              subject: `Official Government Response – RoadSense Update – ${doc.reportId}`,
+              body: `Dear Citizen,\n\nThis is an official reply from the government authority regarding your RoadSense road damage report (${doc.reportId}).\n\nReporting Authority:\n${authorityName}\n\nOfficial Government Response:\n"${match.body}"\n\nThis response is being forwarded to you by RoadSense from the designated authority inbox (${match.sender}) and recorded in the RoadSense civic tracking registry.\n\nRoadSense Reference:\n${doc.reportId}\n\nRegards,\nRoadSense Mohali\nCivic Grievance & Infrastructure Redressal Desk\n(${senderAddress})`,
             });
             forwardedToCitizen = true;
           } catch (forwardErr) {

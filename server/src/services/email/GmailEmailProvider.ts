@@ -76,16 +76,26 @@ export class GmailEmailProvider implements EmailProvider {
       ];
     }
 
-    const info = await this.transporter.sendMail(mailOptions);
+    try {
+      const info = await this.transporter.sendMail(mailOptions);
 
-    return {
-      messageId: info.messageId || uniqueMsgId,
-      threadId,
-      recipient: options.recipient,
-      cc: typeof mailOptions.cc === 'string' ? mailOptions.cc : undefined,
-      sentAt,
-      provider: this.name,
-    };
+      return {
+        messageId: info.messageId || uniqueMsgId,
+        threadId,
+        recipient: options.recipient,
+        cc: typeof mailOptions.cc === 'string' ? mailOptions.cc : undefined,
+        sentAt,
+        provider: this.name,
+      };
+    } catch (err) {
+      const errMsg = (err as Error)?.message || '';
+      if (errMsg.includes('535') || errMsg.includes('BadCredentials')) {
+        throw new Error(
+          `Gmail SMTP Authentication failed. Google requires a 16-character App Password (generated at https://myaccount.google.com/apppasswords) rather than a regular account password. Details: ${errMsg}`
+        );
+      }
+      throw err;
+    }
   }
 
   async sendNotification(options: { to: string; subject: string; body: string }): Promise<{ messageId: string }> {
@@ -94,13 +104,23 @@ export class GmailEmailProvider implements EmailProvider {
         'Gmail credentials are not configured on the server. Set GMAIL_USER and GMAIL_APP_PASSWORD in server/.env.'
       );
     }
-    const info = await this.transporter.sendMail({
-      from: `"${config.senderName}" <${config.gmailUser}>`,
-      to: options.to,
-      subject: options.subject,
-      text: options.body,
-    });
-    return { messageId: info.messageId || '' };
+    try {
+      const info = await this.transporter.sendMail({
+        from: `"${config.senderName}" <${config.gmailUser}>`,
+        to: options.to,
+        subject: options.subject,
+        text: options.body,
+      });
+      return { messageId: info.messageId || '' };
+    } catch (err) {
+      const errMsg = (err as Error)?.message || '';
+      if (errMsg.includes('535') || errMsg.includes('BadCredentials')) {
+        throw new Error(
+          `Gmail SMTP Authentication failed for notification. Google requires a 16-character App Password (https://myaccount.google.com/apppasswords). Details: ${errMsg}`
+        );
+      }
+      throw err;
+    }
   }
 
   async getMessage(_messageId: string): Promise<IncomingEmailMessage | null> {

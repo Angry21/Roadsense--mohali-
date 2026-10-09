@@ -258,16 +258,18 @@ export const apiClient = {
   simulateReply(
     reportId: string,
     body?: string,
-    subject?: string
+    subject?: string,
+    formatId?: string
   ): Promise<{
     ok: true;
     reportId: string;
     authorityResponse: any;
+    forwardedToCitizen?: boolean;
     status: string;
   }> {
     return request('/email/simulate-reply', {
       method: 'POST',
-      body: JSON.stringify({ reportId, body, subject }),
+      body: JSON.stringify({ reportId, body, subject, formatId }),
     });
   },
 
