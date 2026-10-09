@@ -52,7 +52,7 @@ export function AnalysisPage() {
 
     try {
       const response = await apiClient.analyze(imageFile, draft.id);
-      setAnalysis(response.analysis, response.meta);
+      setAnalysis(response.analysis, response.meta, response.imageId);
       setIsLoading(false);
       requestInFlightRef.current = false;
     } catch (err: unknown) {

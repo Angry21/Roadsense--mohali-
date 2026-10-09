@@ -43,7 +43,7 @@ export interface ReportContextValue {
   setLocation: (location: LocationEvidence) => void;
   continueUnrouted: () => void;
   startAnalysis: () => void;
-  setAnalysis: (analysis: RoadAnalysis, meta: AnalysisMeta) => void;
+  setAnalysis: (analysis: RoadAnalysis, meta: AnalysisMeta, imageId?: string) => void;
   markAnalysisFailed: () => void;
   startRouting: () => void;
   setRouting: (result: RouteResult) => void;
@@ -196,12 +196,18 @@ export function ReportProvider({
     });
   }, []);
 
-  const setAnalysis = useCallback((analysis: RoadAnalysis, meta: AnalysisMeta) => {
+  const setAnalysis = useCallback((analysis: RoadAnalysis, meta: AnalysisMeta, imageId?: string) => {
     setDraft((prev) => {
       const updated = {
         ...prev,
         analysis,
         analysisMeta: meta,
+        image: prev.image
+          ? {
+              ...prev.image,
+              imageId: imageId || prev.image.imageId,
+            }
+          : null,
       };
       if (canTransition(prev.status, 'analysed')) {
         return transitionReport(updated, 'analysed');

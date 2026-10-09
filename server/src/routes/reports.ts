@@ -74,6 +74,7 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
     // Allowlisted payload construction - strictly discards any client-supplied reportId, duplicate, timestamps
     const payload: ReportCreateRequest = {
       image: {
+        imageId: body.image.imageId ? String(body.image.imageId) : undefined,
         fileName: String(body.image.fileName),
         mimeType: body.image.mimeType,
         sizeBytes: Number(body.image.sizeBytes) || 1,

@@ -121,5 +121,18 @@ export function getImageBuffer(imageId: string): Buffer | null {
   if (info && fs.existsSync(info.filePath)) {
     return fs.readFileSync(info.filePath);
   }
+
+  const uploadsDir = ensureUploadsDir();
+  if (fs.existsSync(uploadsDir)) {
+    const files = fs.readdirSync(uploadsDir);
+    const match = files.find((f) => f.startsWith(imageId) || f.includes(imageId));
+    if (match) {
+      const fullPath = path.join(uploadsDir, match);
+      if (fs.existsSync(fullPath)) {
+        return fs.readFileSync(fullPath);
+      }
+    }
+  }
+
   return null;
 }

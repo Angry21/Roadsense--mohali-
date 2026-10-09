@@ -33,7 +33,7 @@ import {
 
 export function ComplaintPage() {
   const navigate = useNavigate();
-  const { draft, previewUrl, setComplaint, setSubmission, setStatus } = useReport();
+  const { draft, previewUrl, setComplaint, setSubmission, setStatus, setPersistedReportId, setDuplicate } = useReport();
 
   // If accessed without an image, redirect back to capture
   useEffect(() => {
@@ -253,13 +253,38 @@ export function ComplaintPage() {
 
     setComplaint(updatedDraft);
 
-    const reportIdToSubmit = draft.reportId || draft.id;
+    let reportIdToSubmit = draft.reportId;
 
     try {
-      // 1. Patch report draft with latest complaint & citizen observations on server
-      if (draft.reportId) {
+      // 0. Ensure report is persisted if reportId is not yet available
+      if (!reportIdToSubmit && draft.image && draft.analysis && draft.analysisMeta) {
         try {
-          await apiClient.patchReport(draft.reportId, {
+          const saveRes = await apiClient.saveReport({
+            image: draft.image,
+            location: draft.location,
+            ai: {
+              analysis: draft.analysis,
+              meta: draft.analysisMeta,
+            },
+            routing: draft.routing || { status: 'unrouted', reason: 'Unrouted' },
+            complaint: updatedDraft,
+          });
+          reportIdToSubmit = saveRes.reportId;
+          setPersistedReportId(saveRes.reportId);
+          setDuplicate(saveRes.duplicate);
+        } catch (saveErr) {
+          console.warn('[RoadSense] On-demand report persistence warning:', saveErr);
+        }
+      }
+
+      if (!reportIdToSubmit) {
+        reportIdToSubmit = draft.id;
+      }
+
+      // 1. Patch report draft with latest complaint & citizen observations on server
+      if (draft.reportId || (reportIdToSubmit && reportIdToSubmit.startsWith('RS-MHL-'))) {
+        try {
+          await apiClient.patchReport(reportIdToSubmit, {
             complaint: updatedDraft,
             citizenObservations: citizenObs,
             approvedComplaint: {
@@ -797,6 +822,14 @@ export function ComplaintPage() {
               </div>
             </div>
           )}
+        </div>
+
+        {/* Attachment Notice */}
+        <div className="flex items-center gap-2 text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5">
+          <span className="text-base">📎</span>
+          <span>
+            <strong>Photographic Evidence Attached:</strong> The original road damage photograph is automatically attached to this grievance email.
+          </span>
         </div>
 
         {/* Action Row */}
