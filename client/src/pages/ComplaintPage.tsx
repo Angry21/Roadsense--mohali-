@@ -673,8 +673,8 @@ export function ComplaintPage() {
           </div>
           {sendReporterCopy && reporterEmail && (
             <div className="flex items-center gap-1.5 w-full pt-1 border-t border-slate-200/60">
-              <span className="text-purple-700 font-bold">CC:</span>
-              <span className="font-mono text-slate-800">{reporterEmail} (Citizen Copy)</span>
+              <span className="text-purple-700 font-bold">BCC:</span>
+              <span className="font-mono text-slate-800">{reporterEmail} (Private Citizen Copy — Authority cannot see this)</span>
             </div>
           )}
         </div>

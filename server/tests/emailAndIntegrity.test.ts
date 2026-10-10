@@ -387,22 +387,28 @@ describe('RoadSense Data Integrity & Email Automation Verification (Phase 22)', 
     const demoProvider = getDemoEmailProvider();
     demoProvider.clear();
     const targetReportId = generateReportId();
-    const citizenEmail = 'citizen.reporter@example.com';
+    // Use the demo citizen BCC address rather than citizen.reporter@example.com
+    const citizenBccEmail = 'onlydemo2112+citizen@gmail.com';
 
-    // Mock DB doc
+    // Mock DB doc with citizen email saved in reporterBcc
     const mockDoc = {
       reportId: targetReportId,
       emailThreadId: 'RS-THREAD-TEST123',
       emailMessageId: '<RS-MSG-TEST123@demo>',
       emailTrace: {
         status: 'EMAIL_SENT',
-        reporterEmail: citizenEmail,
+        recipient: 'onlydemo2112@gmail.com',
+        reporterBcc: citizenBccEmail,
+        reporterEmail: citizenBccEmail,
         sendReporterCopy: true,
       },
       save: vi.fn().mockResolvedValue(true),
     };
 
     vi.spyOn(ReportModel, 'findOne').mockResolvedValue(mockDoc as any);
+
+    // Invariant: Before authority replies, zero forwarded notifications exist
+    expect(demoProvider.getNotifications().length).toBe(0);
 
     const res = await request(app)
       .post('/api/email/simulate-reply')
@@ -415,9 +421,11 @@ describe('RoadSense Data Integrity & Email Automation Verification (Phase 22)', 
     expect(res.body.ok).toBe(true);
     expect(res.body.forwardedToCitizen).toBe(true);
 
+    // Invariant: The citizen BCC email receives the forwarded response ONLY when authority has replied
     const notifications = demoProvider.getNotifications();
     expect(notifications.length).toBeGreaterThanOrEqual(1);
-    const forwarded = notifications.find((n) => n.to === citizenEmail);
+    const forwarded = notifications.find((n) => n.to === citizenBccEmail);
+    expect(forwarded).toBeDefined();
     expect(forwarded!.subject).toContain('Official Government Response');
     expect(forwarded!.subject).toContain(targetReportId);
     expect(forwarded!.body).toContain('This is an official reply from the government authority');

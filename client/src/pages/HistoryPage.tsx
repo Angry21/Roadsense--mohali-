@@ -383,10 +383,10 @@ export function HistoryPage() {
                               <span className="font-mono text-slate-900">{report.emailTrace.emailThreadId}</span>
                             </div>
                           )}
-                          {report.emailTrace.sendReporterCopy && report.emailTrace.reporterEmail && (
+                          {report.emailTrace.sendReporterCopy && (report.emailTrace.reporterBcc || report.emailTrace.reporterEmail) && (
                             <div className="sm:col-span-2">
                               <span className="text-slate-500">Citizen Copy:</span>{' '}
-                              <span className="font-mono text-slate-900">{report.emailTrace.reporterEmail}</span>
+                              <span className="font-mono text-slate-900">{report.emailTrace.reporterBcc || report.emailTrace.reporterEmail} (BCC Protected)</span>
                             </div>
                           )}
                         </div>
@@ -415,14 +415,14 @@ export function HistoryPage() {
                             <div className="mt-1 bg-white p-2.5 rounded border border-indigo-100 font-mono text-[11px] text-slate-800 whitespace-pre-wrap leading-relaxed">
                               {report.emailTrace.authorityResponse.body}
                             </div>
-                            {report.emailTrace.sendReporterCopy && report.emailTrace.reporterEmail && (
+                            {report.emailTrace.sendReporterCopy && (report.emailTrace.reporterBcc || report.emailTrace.reporterEmail) && (
                               <div className="mt-2 text-[11px] bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-lg p-2.5 space-y-1">
                                 <div className="flex items-center gap-1.5 font-bold text-emerald-800">
                                   <span>✓</span>
                                   <span>Official Government Response Forwarded to Citizen</span>
                                 </div>
                                 <div className="text-[10px] text-slate-600">
-                                  Forwarded from <span className="font-mono font-semibold text-slate-800">RoadSense Mohali &lt;pangelenepangelene@gmail.com&gt;</span> to <span className="font-mono font-semibold text-slate-800">{report.emailTrace.reporterEmail}</span>
+                                  Forwarded from <span className="font-mono font-semibold text-slate-800">RoadSense Mohali &lt;pangelenepangelene@gmail.com&gt;</span> to <span className="font-mono font-semibold text-slate-800">{report.emailTrace.reporterBcc || report.emailTrace.reporterEmail}</span> (Citizen BCC Address)
                                 </div>
                               </div>
                             )}
