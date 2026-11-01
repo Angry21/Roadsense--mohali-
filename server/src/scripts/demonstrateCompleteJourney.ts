@@ -21,6 +21,8 @@ import { storeImageBuffer } from '../services/imageStorage.js';
 import { CompositeRoadContextProvider } from '../services/civicIntelligence/roadContextProvider.js';
 import { CivicIntelligenceService } from '../services/civicIntelligence/index.js';
 import { getEmailProvider, getAuthorityRecipient, getDemoEmailProvider } from '../services/email/index.js';
+import { getResolutionService } from '../services/resolutionService.js';
+import { MongoPersistenceService } from '../services/reportPersistence.js';
 import { config } from '../config/index.js';
 
 async function runDemonstration() {
@@ -355,6 +357,79 @@ async function runDemonstration() {
     console.log(`  • Approved Body Preserved:   ${beforeBody === afterBody ? 'YES (UNALTERED)' : 'NO'}`);
     console.log(`  • Historical Sent Timestamp: ${beforeSentTime?.toISOString() === docAfter.emailTrace?.sentAt?.toISOString() ? 'YES (UNALTERED)' : 'NO'}`);
     console.log(`  • Email Trace Status:        ${docAfter.emailTrace?.status} (RETAINED)`);
+
+    // ─── Step 9: Accountable Complaint Closure & Resolution Verification ──────
+    console.log('\n--- [Step 9: Accountable Complaint Closure & Anti-Manipulation Guardrails] ---');
+    const persistenceService = new MongoPersistenceService();
+    const resolutionService = getResolutionService();
+
+    // 9A. Demonstrate Anti-Manipulation Guardrail: Try marking 'resolved' without photo
+    console.log('Testing Guardrail 1: Attempting to mark report as "resolved" without after-repair evidence...');
+    try {
+      await persistenceService.patchReport(reportId, { status: 'resolved' }, installationId);
+      console.error('  [FAIL]: Server erroneously allowed transition to resolved without evidence!');
+    } catch (guardrailErr: any) {
+      console.log(`  [PASS]: Server strictly blocked closure: "${guardrailErr.message}"`);
+    }
+
+    // 9B. Submit distinct after-repair photograph evidence
+    console.log('\nSubmitting Valid After-Repair Photographic Evidence...');
+    const afterRepairBytes = Buffer.from('GENUINE-AFTER-REPAIR-PHOTOGRAPH-ASPHALT-PATCHED-2026');
+    const resolutionDoc = await resolutionService.submitResolutionEvidence({
+      reportId,
+      installationId,
+      imageBuffer: afterRepairBytes,
+      fileName: 'after_repair_flush_patch.jpg',
+      mimeType: 'image/jpeg',
+      location: {
+        latitude: 30.66521,
+        longitude: 76.73212,
+        accuracyMeters: 5,
+        source: 'exif',
+        capturedAt: new Date().toISOString(),
+      },
+      submittedByRole: 'official',
+      submittedByEmail: 'contractor.pwd@punjab.gov.in',
+      notes: 'Road cavity cleared, bitumen tack coat applied, hot-mix asphalt filled and roller compacted to surface grade.',
+    });
+
+    console.log('Resolution Evidence Submitted:');
+    console.log(`  • Resolution ID:      ${resolutionDoc.resolution?.resolutionId}`);
+    console.log(`  • Status Transition:  ${docAfter.status} -> ${resolutionDoc.status}`);
+    console.log(`  • After-Photo SHA-256: ${resolutionDoc.resolution?.afterPhoto.sha256}`);
+    console.log(`  • GPS Proximity:      ${resolutionDoc.resolution?.location?.distanceFromOriginalMeters?.toFixed(2)}m from initial complaint`);
+    console.log(`  • Optical Inspection: ${resolutionDoc.resolution?.opticalInspection?.summary}`);
+    console.log(`  • Verification Status: ${resolutionDoc.resolution?.verificationStatus}`);
+
+    // 9C. Demonstrate Verification Review Guardrail: Direct patch while verificationStatus is pending_review
+    console.log('\nTesting Guardrail 2: Attempting to patch status to "resolved" before human review verification...');
+    try {
+      await persistenceService.patchReport(reportId, { status: 'resolved' }, installationId);
+      console.error('  [FAIL]: Server erroneously allowed transition without review verification!');
+    } catch (guardrailErr: any) {
+      console.log(`  [PASS]: Server strictly blocked closure: "${guardrailErr.message}"`);
+    }
+
+    // 9D. Execute Human Verification Review Approval
+    console.log('\nExecuting Human Review Verification Approval (Executive Engineer SAS Nagar)...');
+    const finalDoc = await resolutionService.verifyResolution({
+      reportId,
+      installationId,
+      action: 'verify',
+      verifiedBy: 'Er. S. P. Singh (Executive Engineer, MC SAS Nagar)',
+      performedByRole: 'official',
+      verificationNotes: 'Physical site inspection completed. Asphalt compaction verified flush with corridor surface. Road open to traffic.',
+    });
+
+    console.log('Final Accountable Closure Status:');
+    console.log(`  • Final Report Status:   ${finalDoc.status}`);
+    console.log(`  • Verification Status:   ${finalDoc.resolution?.verificationStatus}`);
+    console.log(`  • Verified By:           ${finalDoc.resolution?.verifiedBy}`);
+    console.log(`  • Verification Notes:    "${finalDoc.resolution?.verificationNotes}"`);
+    console.log(`  • Audit Trail Entries:   ${finalDoc.resolutionAuditTrail?.length} entries recorded`);
+    finalDoc.resolutionAuditTrail?.forEach((entry, idx) => {
+      console.log(`      [Audit ${idx + 1}] ${entry.action} by ${entry.performedByRole} at ${entry.timestamp} — "${entry.notes || 'N/A'}"`);
+    });
 
     console.log('\n========================================================================');
     console.log('End-to-End Live Demonstration Completed Successfully!');

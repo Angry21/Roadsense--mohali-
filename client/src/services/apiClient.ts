@@ -311,5 +311,88 @@ export const apiClient = {
       body: JSON.stringify(data),
     });
   },
+
+  /**
+   * POST /api/reports/:id/resolution
+   * Submit mandatory after-repair photographic evidence to close or request verification.
+   */
+  async submitResolution(
+    reportId: string,
+    file: File,
+    notes?: string,
+    location?: { latitude: number; longitude: number; accuracyMeters?: number; source?: string },
+    submittedByRole: 'citizen' | 'official' | 'inspector' = 'citizen',
+    submittedByEmail?: string
+  ): Promise<{
+    ok: true;
+    reportId: string;
+    status: any;
+    resolution: any;
+    resolutionAuditTrail: any[];
+    requestId: string;
+  }> {
+    const formData = new FormData();
+    formData.append('image', file);
+    if (notes) formData.append('notes', notes);
+    formData.append('submittedByRole', submittedByRole);
+    if (submittedByEmail) formData.append('submittedByEmail', submittedByEmail);
+    if (location) {
+      formData.append('latitude', String(location.latitude));
+      formData.append('longitude', String(location.longitude));
+      if (location.accuracyMeters) formData.append('accuracyMeters', String(location.accuracyMeters));
+      if (location.source) formData.append('source', location.source);
+    }
+
+    const reqId =
+      typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `req-${Date.now()}`;
+    const installationId = getInstallationId();
+
+    const response = await fetch(`${BASE_URL}/reports/${reportId}/resolution`, {
+      method: 'POST',
+      headers: {
+        'X-Request-ID': reqId,
+        'X-RoadSense-Installation-Id': installationId,
+      },
+      body: formData,
+    });
+
+    const data = await response.json();
+    if (!response.ok) {
+      throw new ApiClientError(
+        data.error?.code ?? 'RESOLUTION_FAILED',
+        data.error?.message ?? 'Failed to submit resolution evidence.',
+        data.requestId ?? reqId,
+        response.status
+      );
+    }
+    return data;
+  },
+
+  /**
+   * POST /api/reports/:id/verify-resolution
+   * Review, verify, or reject after-repair closure.
+   */
+  verifyResolution(
+    reportId: string,
+    data: {
+      action: 'verify' | 'reject';
+      verifiedBy?: string;
+      performedByRole?: string;
+      verificationNotes?: string;
+      rejectionReason?: string;
+    }
+  ): Promise<{
+    ok: true;
+    reportId: string;
+    status: any;
+    resolution: any;
+    resolutionAuditTrail: any[];
+    requestId: string;
+  }> {
+    return request(`/reports/${reportId}/verify-resolution`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
 };
 

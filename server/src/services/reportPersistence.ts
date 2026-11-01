@@ -335,6 +335,8 @@ export class MongoPersistenceService implements PersistenceService {
                   : undefined,
               }
             : undefined,
+          resolution: doc.resolution,
+          resolutionAuditTrail: doc.resolutionAuditTrail,
         };
       });
     } catch (err: unknown) {
@@ -484,6 +486,8 @@ export class MongoPersistenceService implements PersistenceService {
               approvedAt: doc.approvedComplaint.approvedAt?.toISOString() || doc.updatedAt.toISOString(),
             }
           : undefined,
+        resolution: doc.resolution,
+        resolutionAuditTrail: doc.resolutionAuditTrail,
       };
     } catch (err: unknown) {
       console.error('[RoadSense Persistence] Failed to get report by id:', (err as Error)?.message);
@@ -525,7 +529,49 @@ export class MongoPersistenceService implements PersistenceService {
             'BAD_REQUEST'
           );
         }
+
+        // Anti-manipulation safeguard: Accountable complaint closure
+        if (patch.status === 'resolved') {
+          if (!doc.resolution || !doc.resolution.afterPhoto || !doc.resolution.afterPhoto.fileName) {
+            throw createAppError(
+              'Cannot mark complaint as resolved: mandatory after-repair photographic evidence is required.',
+              400,
+              'RESOLUTION_EVIDENCE_REQUIRED'
+            );
+          }
+          if (doc.resolution.verificationStatus !== 'verified') {
+            throw createAppError(
+              'Cannot mark complaint as resolved: after-repair resolution evidence must be reviewed and verified first.',
+              400,
+              'RESOLUTION_NOT_VERIFIED'
+            );
+          }
+        }
+
+        const prevStatus = doc.status;
         doc.status = patch.status;
+
+        // Log to resolutionAuditTrail
+        if (!doc.resolutionAuditTrail) {
+          doc.resolutionAuditTrail = [];
+        }
+        doc.resolutionAuditTrail.push({
+          auditId: `AUD-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
+          action: 'STATUS_CHANGED',
+          previousStatus: prevStatus,
+          newStatus: patch.status,
+          timestamp: new Date().toISOString(),
+          performedByRole: 'system',
+          notes: `Status transitioned from ${prevStatus} to ${patch.status}`,
+        });
+      }
+
+      // 1b. Resolution update allowlist
+      if (patch.resolution) {
+        doc.resolution = {
+          ...(doc.resolution || {}),
+          ...patch.resolution,
+        } as any;
       }
 
       // 2. Complaint update allowlist

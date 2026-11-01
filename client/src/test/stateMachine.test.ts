@@ -91,4 +91,13 @@ describe('Report Lifecycle State Machine', () => {
     expect(canTransition('reference_recorded', 'created')).toBe(false);
     expect(canTransition('reference_recorded', 'analysing')).toBe(false);
   });
+
+  it('allows accountable closure transitions: submitted_by_user -> resolution_submitted -> resolved', () => {
+    expect(canTransition('submitted_by_user', 'resolution_submitted')).toBe(true);
+    expect(canTransition('resolution_submitted', 'resolved')).toBe(true);
+    expect(canTransition('resolution_submitted', 'rejected_closure')).toBe(true);
+    expect(canTransition('rejected_closure', 'resolution_submitted')).toBe(true);
+    expect(canTransition('resolved', 'created')).toBe(false);
+    expect(canTransition('resolved', 'submitted_by_user')).toBe(false);
+  });
 });

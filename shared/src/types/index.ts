@@ -15,6 +15,11 @@ export type ReportStatus =
   | 'handoff_opened'
   | 'submitted_by_user'
   | 'reference_recorded'
+  | 'acknowledged'
+  | 'in_progress'
+  | 'resolution_submitted'
+  | 'resolved'
+  | 'rejected_closure'
   | 'needs_review'
   | 'unrouted'
   | 'duplicate'
@@ -334,6 +339,57 @@ export interface GeoJsonPoint {
   coordinates: [number, number]; // [longitude, latitude]
 }
 
+// ─── Accountable Complaint Closure & Resolution Evidence ────────────────────
+export interface ResolutionOpticalInspection {
+  assessment: DamageAssessment;
+  damageType: DamageType | null;
+  potholesDetected: number;
+  confidence: number;
+  summary: string;
+}
+
+export interface ResolutionEvidence {
+  resolutionId: string;
+  afterPhoto: {
+    fileName: string;
+    mimeType: string;
+    sizeBytes: number;
+    width: number;
+    height: number;
+    sha256?: string;
+    filePath?: string;
+    uploadedAt: string; // ISO-8601
+  };
+  location?: {
+    latitude: number;
+    longitude: number;
+    accuracyMeters?: number;
+    source?: LocationSource;
+    distanceFromOriginalMeters?: number;
+  };
+  submittedByRole: 'citizen' | 'official' | 'inspector';
+  submittedByEmail?: string;
+  notes: string;
+  submittedAt: string; // ISO-8601
+  opticalInspection?: ResolutionOpticalInspection;
+  verificationStatus: 'pending_review' | 'verified' | 'rejected';
+  verifiedBy?: string;
+  verifiedAt?: string; // ISO-8601
+  verificationNotes?: string;
+  rejectionReason?: string;
+}
+
+export interface ResolutionAuditEntry {
+  auditId: string;
+  action: 'RESOLUTION_SUBMITTED' | 'RESOLUTION_VERIFIED' | 'RESOLUTION_REJECTED' | 'STATUS_CHANGED';
+  previousStatus: ReportStatus;
+  newStatus: ReportStatus;
+  timestamp: string; // ISO-8601
+  performedByRole: string;
+  performedByEmail?: string;
+  notes?: string;
+}
+
 // ─── Report History & Persistence ─────────────────────────────────────────────
 export interface ReportHistoryItem {
   reportId: string;
@@ -367,6 +423,8 @@ export interface ReportHistoryItem {
   complaint?: ComplaintDraft | null;
   submission?: SubmissionData | null;
   emailTrace?: EmailTraceData;
+  resolution?: ResolutionEvidence;
+  resolutionAuditTrail?: ResolutionAuditEntry[];
 }
 
 export interface ReportHistoryResponse {
@@ -406,6 +464,7 @@ export interface ReportPatchRequest {
     body: string;
     approvedAt: string;
   };
+  resolution?: Partial<ResolutionEvidence>;
 }
 
 export interface ReportPatchResponse {
@@ -421,6 +480,7 @@ export interface ReportPatchResponse {
     body: string;
     approvedAt: string;
   };
+  resolution?: ResolutionEvidence;
   requestId: string;
 }
 
@@ -458,6 +518,8 @@ export interface ReportDetailResponse {
       body: string;
       approvedAt: string;
     };
+    resolution?: ResolutionEvidence;
+    resolutionAuditTrail?: ResolutionAuditEntry[];
   };
   requestId: string;
 }
@@ -490,6 +552,8 @@ export interface ReportDraft {
     body: string;
     approvedAt: string;
   } | null;
+  resolution?: ResolutionEvidence | null;
+  resolutionAuditTrail?: ResolutionAuditEntry[] | null;
   status: ReportStatus;
   createdAt: string;
   updatedAt: string;
@@ -508,8 +572,13 @@ export const ALLOWED_STATUS_TRANSITIONS: Record<ReportStatus, readonly ReportSta
   complaint_ready: ['review', 'handoff_opened', 'cancelled'],
   review: ['handoff_opened', 'complaint_ready', 'cancelled'],
   handoff_opened: ['submitted_by_user', 'cancelled', 'review'],
-  submitted_by_user: ['reference_recorded', 'cancelled'],
-  reference_recorded: [],
+  submitted_by_user: ['reference_recorded', 'acknowledged', 'in_progress', 'resolution_submitted', 'cancelled'],
+  reference_recorded: ['acknowledged', 'in_progress', 'resolution_submitted', 'cancelled'],
+  acknowledged: ['in_progress', 'resolution_submitted', 'cancelled'],
+  in_progress: ['resolution_submitted', 'acknowledged', 'cancelled'],
+  resolution_submitted: ['resolved', 'rejected_closure', 'in_progress'],
+  rejected_closure: ['in_progress', 'resolution_submitted'],
+  resolved: [],
   needs_review: ['image_ready', 'analysing', 'cancelled'],
   unrouted: ['analysing', 'routing', 'duplicate_check', 'complaint_ready', 'review', 'cancelled'],
   duplicate: ['complaint_ready', 'review', 'cancelled'],

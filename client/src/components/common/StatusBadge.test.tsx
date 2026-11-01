@@ -8,6 +8,7 @@ const ALL_STATUSES: ReportStatus[] = [
   'created', 'image_ready', 'location_ready', 'analysing', 'analysed',
   'routing', 'routed', 'duplicate_check', 'complaint_ready', 'review',
   'handoff_opened', 'submitted_by_user', 'reference_recorded',
+  'acknowledged', 'in_progress', 'resolution_submitted', 'resolved', 'rejected_closure',
   'needs_review', 'unrouted', 'duplicate', 'cancelled', 'failed',
 ];
 

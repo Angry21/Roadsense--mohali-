@@ -73,6 +73,31 @@ const STATUS_CONFIG: Record<
     className: 'bg-purple-50 text-purple-800 border border-purple-200 font-semibold',
     icon: '🔖',
   },
+  acknowledged: {
+    label: 'Authority Acknowledged',
+    className: 'bg-indigo-50 text-indigo-800 border border-indigo-200 font-semibold',
+    icon: '📨',
+  },
+  in_progress: {
+    label: 'Under Review / Assigned',
+    className: 'bg-amber-50 text-amber-900 border border-amber-300 font-semibold',
+    icon: '🛠',
+  },
+  resolution_submitted: {
+    label: 'Resolution Submitted',
+    className: 'bg-teal-50 text-teal-800 border border-teal-300 font-semibold',
+    icon: '📸',
+  },
+  resolved: {
+    label: 'Verified Resolved',
+    className: 'bg-emerald-50 text-emerald-900 border border-emerald-400 font-bold',
+    icon: '✓',
+  },
+  rejected_closure: {
+    label: 'Closure Rejected',
+    className: 'bg-rose-50 text-rose-800 border border-rose-300 font-semibold',
+    icon: '✕',
+  },
   needs_review: {
     label: 'Needs Review',
     className: 'bg-amber-50 text-amber-800 border border-amber-300',

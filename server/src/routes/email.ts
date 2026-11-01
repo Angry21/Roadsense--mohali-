@@ -306,11 +306,8 @@ router.post('/sync-replies', async (_req: Request, res: Response, next: NextFunc
         await doc.save();
         updatedReports.push(doc.reportId);
 
-        // Section 16: Forward response to resident via RoadSense sending account ONLY when authority has replied
-        const targetCitizenEmail =
-          doc.emailTrace?.reporterBcc ||
-          doc.emailTrace?.reporterEmail ||
-          (doc.submission as any)?.reporterEmail;
+        // Section 16: Forward response to resident via RoadSense sending account
+        const targetCitizenEmail = doc.emailTrace?.reporterEmail || (doc.submission as any)?.reporterEmail;
         if (targetCitizenEmail) {
           try {
             const authorityName = doc.routing?.authorityName || 'Municipal Authority SAS Nagar';

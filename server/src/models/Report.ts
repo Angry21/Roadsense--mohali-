@@ -10,7 +10,13 @@
  */
 
 import mongoose, { Schema, Document, Model } from 'mongoose';
-import type { ReportStatus, CivicIntelligenceRecord, CitizenObservations } from '@roadsense/shared';
+import type {
+  ReportStatus,
+  CivicIntelligenceRecord,
+  CitizenObservations,
+  ResolutionEvidence,
+  ResolutionAuditEntry,
+} from '@roadsense/shared';
 
 export interface IReportDocument extends Document {
   reportId: string;
@@ -135,6 +141,8 @@ export interface IReportDocument extends Document {
     body: string;
     approvedAt: Date;
   };
+  resolution?: ResolutionEvidence;
+  resolutionAuditTrail?: ResolutionAuditEntry[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -204,6 +212,11 @@ const reportSchema = new Schema<IReportDocument>(
         'handoff_opened',
         'submitted_by_user',
         'reference_recorded',
+        'acknowledged',
+        'in_progress',
+        'resolution_submitted',
+        'resolved',
+        'rejected_closure',
         'needs_review',
         'unrouted',
         'duplicate',
@@ -382,6 +395,62 @@ const reportSchema = new Schema<IReportDocument>(
       body: { type: String },
       approvedAt: { type: Date },
     },
+    resolution: {
+      resolutionId: { type: String },
+      afterPhoto: {
+        fileName: { type: String },
+        mimeType: { type: String },
+        sizeBytes: { type: Number },
+        width: { type: Number },
+        height: { type: Number },
+        sha256: { type: String },
+        filePath: { type: String },
+        uploadedAt: { type: String },
+      },
+      location: {
+        latitude: { type: Number },
+        longitude: { type: Number },
+        accuracyMeters: { type: Number },
+        source: { type: String },
+        distanceFromOriginalMeters: { type: Number },
+      },
+      submittedByRole: {
+        type: String,
+        enum: ['citizen', 'official', 'inspector'],
+        default: 'citizen',
+      },
+      submittedByEmail: { type: String },
+      notes: { type: String },
+      submittedAt: { type: String },
+      opticalInspection: {
+        assessment: { type: String },
+        damageType: { type: String },
+        potholesDetected: { type: Number },
+        confidence: { type: Number },
+        summary: { type: String },
+      },
+      verificationStatus: {
+        type: String,
+        enum: ['pending_review', 'verified', 'rejected'],
+        default: 'pending_review',
+      },
+      verifiedBy: { type: String },
+      verifiedAt: { type: String },
+      verificationNotes: { type: String },
+      rejectionReason: { type: String },
+    },
+    resolutionAuditTrail: [
+      {
+        auditId: { type: String },
+        action: { type: String },
+        previousStatus: { type: String },
+        newStatus: { type: String },
+        timestamp: { type: String },
+        performedByRole: { type: String },
+        performedByEmail: { type: String },
+        notes: { type: String },
+      },
+    ],
   },
   {
     timestamps: true,
