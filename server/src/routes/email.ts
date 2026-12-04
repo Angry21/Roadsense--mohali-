@@ -394,12 +394,34 @@ export async function processMatchedAuthorityReply(params: {
     receivedAt: new Date(match.receivedAt),
     hasAttachment: Boolean(match.attachments?.length),
   });
+  const incomingAttachment = match.attachments?.[0];
+
+  // If this is a text-only authority response (Reply #1: noted / looking into it),
+  // advance ticket status cleanly to `acknowledged` while keeping reporter email intact.
+  if (!incomingAttachment && (doc.status === 'submitted_by_user' || doc.status === 'reference_recorded')) {
+    const previousStatus = doc.status;
+    doc.status = 'acknowledged';
+    if (!doc.resolutionAuditTrail) {
+      doc.resolutionAuditTrail = [];
+    }
+    doc.resolutionAuditTrail.push({
+      auditId: `AUD-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
+      action: 'STATUS_CHANGED',
+      previousStatus,
+      newStatus: 'acknowledged',
+      timestamp: new Date().toISOString(),
+      performedByRole: 'official',
+      performedByEmail: match.sender,
+      source: 'email_reply',
+      notes: 'Authority acknowledged report via email reply.',
+    });
+  }
+
   await doc.save();
 
   let attachmentOutcome: InboundAttachmentOutcome | undefined;
   let acceptedAttachment: EmailAttachment | undefined;
 
-  const incomingAttachment = match.attachments?.[0];
   if (incomingAttachment) {
     const isMimeValid = SUPPORTED_ATTACHMENT_MIMES.includes(incomingAttachment.contentType);
     const isSizeValid =
@@ -487,17 +509,43 @@ export async function processMatchedAuthorityReply(params: {
     const modeTag = isDemoMode ? '\nMode Notice: DEMO AUTHORITY INBOX — TEST MODE\n' : '';
 
     let evidenceSection = '';
+    const outboundAttachments: EmailAttachment[] = [];
+
     if (attachmentOutcome?.processed && acceptedAttachment) {
+      outboundAttachments.push(acceptedAttachment);
+
+      // Include the citizen's original before-damage photo alongside the verified after-repair photo
+      let beforeBuffer: Buffer | null = doc.imageId ? getImageBuffer(doc.imageId) : null;
+      if (!beforeBuffer && (doc.image as any)?.filePath && fs.existsSync((doc.image as any).filePath)) {
+        try {
+          beforeBuffer = fs.readFileSync((doc.image as any).filePath);
+        } catch {
+          beforeBuffer = null;
+        }
+      }
+      if (beforeBuffer) {
+        const origName = doc.image?.fileName || 'original_damage.jpg';
+        outboundAttachments.push({
+          filename: `before_${origName}`,
+          content: beforeBuffer,
+          contentType: doc.image?.mimeType || 'image/jpeg',
+        });
+      }
+
       const distText =
         attachmentOutcome.distanceMeters !== undefined
           ? `${attachmentOutcome.distanceMeters}m from original report`
           : 'verified within 20m';
+      const bothPhotosNote = beforeBuffer
+        ? `Both your original damage photo (before_${doc.image?.fileName || 'original_damage.jpg'}) and the authority's verified after-repair photo (${acceptedAttachment.filename}) are attached.\n`
+        : '';
       evidenceSection =
         `\n\nOfficial Repair Closure Verified (Status: Resolved / Fixed):\n` +
         `After-repair photo received from authority (${acceptedAttachment.filename}) passed all 4 verification gates:\n` +
         `- Anti-fraud SHA-256 hash verified distinct from original damage photo\n` +
         `- Embedded EXIF GPS verified within 20m (${distText})\n` +
         `- Full-frame YOLOv8 optical check: 0 visible surface cavities\n` +
+        bothPhotosNote +
         `${attachmentOutcome.opticalSummary || ''}\n` +
         `Privacy Notice: Your reporter email address has now been purged from the RoadSense report record upon closure.`;
     } else if (attachmentOutcome && attachmentOutcome.rejectedReason) {
@@ -516,7 +564,7 @@ export async function processMatchedAuthorityReply(params: {
         `\n\nReporting Authority:\n${authorityName}\n\nOfficial Government Response:\n"${match.body}"` +
         evidenceSection +
         `\n\nThis response is being forwarded to you by RoadSense from the designated authority inbox (${match.sender}) and recorded in the RoadSense civic tracking registry.\n\nRoadSense Reference:\n${doc.reportId}\n\nRegards,\nRoadSense Mohali\nCivic Grievance & Infrastructure Redressal Desk\n(${senderAddress})`,
-      attachments: acceptedAttachment ? [acceptedAttachment] : undefined,
+      attachments: outboundAttachments.length > 0 ? outboundAttachments : undefined,
     };
 
     const activeProvider = getEmailProvider();
