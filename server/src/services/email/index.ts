@@ -18,10 +18,15 @@ const demoProviderSingleton = new DemoEmailProvider();
 export function getEmailProvider(): EmailProvider {
   if (activeEmailProvider) return activeEmailProvider;
 
-  if (config.emailProvider === 'gmail' && config.gmailUser && config.gmailAppPassword) {
+  if (
+    config.nodeEnv !== 'test' &&
+    config.emailProvider === 'gmail' &&
+    config.gmailUser &&
+    config.gmailAppPassword
+  ) {
     activeEmailProvider = new GmailEmailProvider();
   } else {
-    // Default to deterministic demo provider
+    // Default to deterministic demo provider (never hit live Gmail SMTP/IMAP implicitly during tests)
     activeEmailProvider = demoProviderSingleton;
   }
 

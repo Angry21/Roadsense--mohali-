@@ -21,6 +21,7 @@ import {
   getAuthorityRecipient,
   getDemoEmailProvider,
   getEmailProvider,
+  setEmailProvider,
 } from '../src/services/email/index.js';
 import { LocalYOLOProvider } from '../src/services/ai/LocalYOLOProvider.js';
 import { generateComplaintDraft } from '@roadsense/shared';
@@ -386,43 +387,48 @@ describe('RoadSense Data Integrity & Email Automation Verification (Phase 22)', 
   it('14. forwards authority response to citizen reporter when citizen opted into copy', async () => {
     const demoProvider = getDemoEmailProvider();
     demoProvider.clear();
+    setEmailProvider(demoProvider);
     const targetReportId = generateReportId();
-    const citizenEmail = 'actual.resident@mohali-civic.org';
+    const citizenEmail = 'citizen.demo@roadsense.test';
 
-    // Mock DB doc
-    const mockDoc = {
-      reportId: targetReportId,
-      emailThreadId: 'RS-THREAD-TEST123',
-      emailMessageId: '<RS-MSG-TEST123@demo>',
-      emailTrace: {
-        status: 'EMAIL_SENT',
-        reporterEmail: citizenEmail,
-        sendReporterCopy: true,
-      },
-      save: vi.fn().mockResolvedValue(true),
-    };
-
-    vi.spyOn(ReportModel, 'findOne').mockResolvedValue(mockDoc as any);
-
-    const res = await request(app)
-      .post('/api/email/simulate-reply')
-      .send({
+    try {
+      // Mock DB doc
+      const mockDoc = {
         reportId: targetReportId,
-        from: 'onlydemo2112@gmail.com',
-        body: 'Your complaint has been received for demonstration purposes. The reported road location has been noted for review.',
-      });
+        emailThreadId: 'RS-THREAD-TEST123',
+        emailMessageId: '<RS-MSG-TEST123@demo>',
+        emailTrace: {
+          status: 'EMAIL_SENT',
+          reporterEmail: citizenEmail,
+          sendReporterCopy: true,
+        },
+        save: vi.fn().mockResolvedValue(true),
+      };
 
-    expect(res.status).toBe(200);
-    expect(res.body.ok).toBe(true);
-    expect(res.body.forwardedToCitizen).toBe(true);
+      vi.spyOn(ReportModel, 'findOne').mockResolvedValue(mockDoc as any);
 
-    const notifications = demoProvider.getNotifications();
-    expect(notifications.length).toBeGreaterThanOrEqual(1);
-    const forwarded = notifications.find((n) => n.to === citizenEmail);
-    expect(forwarded!.subject).toContain('Official Government Response');
-    expect(forwarded!.subject).toContain(targetReportId);
-    expect(forwarded!.body).toContain('This is an official reply from the government authority');
-    expect(forwarded!.body).toContain('This response is being forwarded to you by RoadSense');
-    expect(forwarded!.body).toContain('Your complaint has been received for demonstration purposes.');
+      const res = await request(app)
+        .post('/api/email/simulate-reply')
+        .send({
+          reportId: targetReportId,
+          from: 'onlydemo2112@gmail.com',
+          body: 'Your complaint has been received for demonstration purposes. The reported road location has been noted for review.',
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.ok).toBe(true);
+      expect(res.body.forwardedToCitizen).toBe(true);
+
+      const notifications = demoProvider.getNotifications();
+      expect(notifications.length).toBeGreaterThanOrEqual(1);
+      const forwarded = notifications.find((n) => n.to === citizenEmail);
+      expect(forwarded!.subject).toContain('Official Government Response');
+      expect(forwarded!.subject).toContain(targetReportId);
+      expect(forwarded!.body).toContain('This is an official reply from the government authority');
+      expect(forwarded!.body).toContain('This response is being forwarded to you by RoadSense');
+      expect(forwarded!.body).toContain('Your complaint has been received for demonstration purposes.');
+    } finally {
+      setEmailProvider(null);
+    }
   });
 });
