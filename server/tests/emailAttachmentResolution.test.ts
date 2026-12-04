@@ -160,7 +160,7 @@ describe('Inbound Email Attachment Resolution & Forwarding Safeguards', () => {
     expect(citizenMsg!.attachments![0].content.equals(afterRepairBytes)).toBe(true);
     expect(citizenMsg!.body).toContain('0 visible surface cavities');
     expect(citizenMsg!.body).toContain('does not certify subsurface asphalt compaction');
-    expect(citizenMsg!.body).toContain('DEMO AUTHORITY INBOX');
+    expect(citizenMsg!.body).not.toContain('Mode Notice: DEMO AUTHORITY INBOX — TEST MODE');
 
     // Verify reporter email PII was purged from DB record after closure email dispatch
     expect(mockDoc.emailTrace.reporterEmail).toBeUndefined();

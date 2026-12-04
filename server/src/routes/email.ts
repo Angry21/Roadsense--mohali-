@@ -505,8 +505,6 @@ export async function processMatchedAuthorityReply(params: {
   if (targetCitizenEmail) {
     const authorityName = doc.routing?.authorityName || 'Municipal Authority SAS Nagar';
     const senderAddress = config.gmailUser || 'pangelenepangelene@gmail.com';
-    const isDemoMode = config.authorityMode === 'demo' || alwaysRecordDemoNotification;
-    const modeTag = isDemoMode ? '\nMode Notice: DEMO AUTHORITY INBOX — TEST MODE\n' : '';
 
     let evidenceSection = '';
     const outboundAttachments: EmailAttachment[] = [];
@@ -560,7 +558,6 @@ export async function processMatchedAuthorityReply(params: {
       subject: `Official Government Response – RoadSense Update – ${doc.reportId}`,
       body:
         `Dear Citizen,\n\nThis is an official reply from the government authority regarding your RoadSense road damage report (${doc.reportId}).` +
-        modeTag +
         `\n\nReporting Authority:\n${authorityName}\n\nOfficial Government Response:\n"${match.body}"` +
         evidenceSection +
         `\n\nThis response is being forwarded to you by RoadSense from the designated authority inbox (${match.sender}) and recorded in the RoadSense civic tracking registry.\n\nRoadSense Reference:\n${doc.reportId}\n\nRegards,\nRoadSense Mohali\nCivic Grievance & Infrastructure Redressal Desk\n(${senderAddress})`,
