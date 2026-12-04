@@ -72,6 +72,11 @@ export function AnalysisPage() {
 
   const hasAutoTriggeredRef = useRef(false);
 
+  // Reset auto-trigger guard whenever the underlying image file changes
+  useEffect(() => {
+    hasAutoTriggeredRef.current = false;
+  }, [imageFile]);
+
   // Auto-trigger analysis once on arrival if not yet analysed
   useEffect(() => {
     if (

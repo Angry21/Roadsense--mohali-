@@ -16,6 +16,7 @@ import type {
   EmailProvider,
   SendComplaintOptions,
   SendComplaintResult,
+  SendNotificationOptions,
   IncomingEmailMessage,
   SyncRepliesResult,
 } from './EmailProvider.js';
@@ -99,7 +100,7 @@ export class GmailEmailProvider implements EmailProvider {
     }
   }
 
-  async sendNotification(options: { to: string; subject: string; body: string }): Promise<{ messageId: string }> {
+  async sendNotification(options: SendNotificationOptions): Promise<{ messageId: string }> {
     if (!this.transporter) {
       throw new Error(
         'Gmail credentials are not configured on the server. Set GMAIL_USER and GMAIL_APP_PASSWORD in server/.env.'
@@ -111,6 +112,11 @@ export class GmailEmailProvider implements EmailProvider {
         to: options.to,
         subject: options.subject,
         text: options.body,
+        attachments: options.attachments?.map((att) => ({
+          filename: att.filename,
+          content: att.content,
+          contentType: att.contentType,
+        })),
       });
       return { messageId: info.messageId || '' };
     } catch (err) {

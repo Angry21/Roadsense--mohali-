@@ -12,15 +12,20 @@
 
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
+import multer from 'multer';
 import { Router, Request, Response, NextFunction } from 'express';
-import { ReportModel } from '../models/Report.js';
+import { ReportModel, IReportDocument } from '../models/Report.js';
 import { createAppError } from '../middleware/errorHandler.js';
 import { getImageBuffer } from '../services/imageStorage.js';
+import { getResolutionService } from '../services/resolutionService.js';
 import { config } from '../config/index.js';
 import {
   getEmailProvider,
   getDemoEmailProvider,
   getAuthorityRecipient,
+  type EmailAttachment,
+  type MatchedReply,
 } from '../services/email/index.js';
 import {
   getDynamicAuthorityResponse,
@@ -28,6 +33,14 @@ import {
 } from '@roadsense/shared';
 
 const router = Router();
+
+const SUPPORTED_ATTACHMENT_MIMES = ['image/jpeg', 'image/png', 'image/webp'];
+const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
+
+const replyUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_ATTACHMENT_BYTES, files: 1 },
+});
 
 /**
  * GET /api/email/reply-templates
@@ -274,6 +287,204 @@ router.get('/:id/email-status', async (req: Request, res: Response, next: NextFu
   }
 });
 
+interface InboundAttachmentOutcome {
+  processed: boolean;
+  statusTransitionedTo?: string;
+  opticalSummary?: string;
+  rejectedCode?: string;
+  rejectedReason?: string;
+}
+
+/**
+ * Shared handler for a matched inbound authority reply (used by both /sync-replies and /simulate-reply).
+ * - Updates emailTrace with received authority reply metadata.
+ * - If an image attachment is present, runs resolutionService validation (SHA-256 anti-fraud,
+ *   EXIF GPS / 150m check, full-frame YOLOv8 optical check) and advances ONLY to `resolution_submitted`
+ *   (never auto-closing to `resolved`).
+ * - Records immutable audit entries with source = 'email_reply' (including anti-fraud rejections).
+ * - Forwards response + optional after-repair photo + optical summary to resident email if opted in.
+ */
+async function processMatchedAuthorityReply(params: {
+  doc: IReportDocument;
+  match: MatchedReply;
+  fallbackCitizenEmail?: string;
+  alwaysRecordDemoNotification?: boolean;
+}): Promise<{
+  doc: IReportDocument;
+  forwardedToCitizen: boolean;
+  attachmentOutcome?: InboundAttachmentOutcome;
+}> {
+  const { match, fallbackCitizenEmail, alwaysRecordDemoNotification = false } = params;
+  let doc = params.doc;
+
+  if (!doc.emailTrace) {
+    doc.emailTrace = {
+      status: 'AUTHORITY_RESPONSE_RECEIVED',
+      provider: getEmailProvider().name,
+    };
+  }
+  doc.emailTrace.status = 'AUTHORITY_RESPONSE_RECEIVED';
+  doc.emailTrace.authorityResponse = {
+    sender: match.sender,
+    subject: match.subject,
+    body: match.body,
+    receivedAt: new Date(match.receivedAt),
+    messageId: match.messageId,
+  };
+  await doc.save();
+
+  let attachmentOutcome: InboundAttachmentOutcome | undefined;
+  let acceptedAttachment: EmailAttachment | undefined;
+
+  const incomingAttachment = match.attachments?.[0];
+  if (incomingAttachment) {
+    const isMimeValid = SUPPORTED_ATTACHMENT_MIMES.includes(incomingAttachment.contentType);
+    const isSizeValid =
+      Boolean(incomingAttachment.content) &&
+      incomingAttachment.content.length >= 16 &&
+      incomingAttachment.content.length <= MAX_ATTACHMENT_BYTES;
+
+    if (!isMimeValid || !isSizeValid) {
+      const reason = !isMimeValid
+        ? `Unsupported inbound attachment MIME type '${incomingAttachment.contentType}'. Expected JPEG, PNG, or WebP.`
+        : 'Inbound image attachment is empty or exceeds the 15 MB limit.';
+      const code = !isMimeValid ? 'IMG_UNSUPPORTED' : 'IMG_INVALID';
+
+      if (!doc.resolutionAuditTrail) {
+        doc.resolutionAuditTrail = [];
+      }
+      doc.resolutionAuditTrail.push({
+        auditId: `AUD-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
+        action: 'RESOLUTION_REJECTED',
+        previousStatus: doc.status,
+        newStatus: doc.status,
+        timestamp: new Date().toISOString(),
+        performedByRole: 'system',
+        performedByEmail: match.sender,
+        source: 'email_reply',
+        notes: `Inbound email attachment rejected (${code}): ${reason}`,
+      });
+      await doc.save();
+
+      attachmentOutcome = {
+        processed: false,
+        rejectedCode: code,
+        rejectedReason: reason,
+      };
+    } else {
+      try {
+        const resolutionService = getResolutionService();
+        doc = await resolutionService.submitResolutionEvidence({
+          reportId: doc.reportId,
+          installationId: doc.installationId,
+          imageBuffer: incomingAttachment.content,
+          fileName: incomingAttachment.filename,
+          mimeType: incomingAttachment.contentType,
+          submittedByRole: 'official',
+          submittedByEmail: match.sender,
+          source: 'email_reply',
+          notes: `After-repair photograph received via authority email reply from ${match.sender}.`,
+        });
+
+        acceptedAttachment = incomingAttachment;
+        attachmentOutcome = {
+          processed: true,
+          statusTransitionedTo: doc.status,
+          opticalSummary: doc.resolution?.opticalInspection?.summary,
+        };
+      } catch (err: unknown) {
+        const errCode = (err as { code?: string; errorCode?: string })?.code ||
+          (err as { errorCode?: string })?.errorCode ||
+          'RESOLUTION_ATTACHMENT_REJECTED';
+        const errMsg = (err as Error)?.message || 'Inbound after-repair attachment failed validation.';
+
+        if (!doc.resolutionAuditTrail) {
+          doc.resolutionAuditTrail = [];
+        }
+        doc.resolutionAuditTrail.push({
+          auditId: `AUD-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
+          action: 'RESOLUTION_REJECTED',
+          previousStatus: doc.status,
+          newStatus: doc.status,
+          timestamp: new Date().toISOString(),
+          performedByRole: 'system',
+          performedByEmail: match.sender,
+          source: 'email_reply',
+          notes: `Anti-fraud / validation rejection (${errCode}): ${errMsg}`,
+        });
+        await doc.save();
+
+        attachmentOutcome = {
+          processed: false,
+          rejectedCode: errCode,
+          rejectedReason: errMsg,
+        };
+      }
+    }
+  }
+
+  let forwardedToCitizen = false;
+  const targetCitizenEmail =
+    doc.emailTrace?.reporterEmail ||
+    fallbackCitizenEmail ||
+    (doc.submission as any)?.reporterEmail;
+
+  if (targetCitizenEmail) {
+    const authorityName = doc.routing?.authorityName || 'Municipal Authority SAS Nagar';
+    const senderAddress = config.gmailUser || 'pangelenepangelene@gmail.com';
+    const isDemoMode = config.authorityMode === 'demo' || alwaysRecordDemoNotification;
+    const modeTag = isDemoMode ? '\nMode Notice: DEMO AUTHORITY INBOX — TEST MODE\n' : '';
+
+    let evidenceSection = '';
+    if (attachmentOutcome?.processed && acceptedAttachment) {
+      evidenceSection =
+        `\n\nAfter-Repair Photo Received:\n` +
+        `After-repair photo received from authority (${acceptedAttachment.filename}).\n` +
+        `${attachmentOutcome.opticalSummary || 'Optical check completed — awaiting human verification before final closure.'}`;
+    } else if (attachmentOutcome && attachmentOutcome.rejectedReason) {
+      evidenceSection =
+        `\n\nAfter-Repair Attachment Rejected (${attachmentOutcome.rejectedCode}):\n` +
+        `${attachmentOutcome.rejectedReason}\n` +
+        `Ticket status remains '${doc.status}' (not moved to resolution_submitted or resolved).`;
+    }
+
+    const notificationPayload = {
+      to: targetCitizenEmail,
+      subject: `Official Government Response – RoadSense Update – ${doc.reportId}`,
+      body:
+        `Dear Citizen,\n\nThis is an official reply from the government authority regarding your RoadSense road damage report (${doc.reportId}).` +
+        modeTag +
+        `\n\nReporting Authority:\n${authorityName}\n\nOfficial Government Response:\n"${match.body}"` +
+        evidenceSection +
+        `\n\nThis response is being forwarded to you by RoadSense from the designated authority inbox (${match.sender}) and recorded in the RoadSense civic tracking registry.\n\nRoadSense Reference:\n${doc.reportId}\n\nRegards,\nRoadSense Mohali\nCivic Grievance & Infrastructure Redressal Desk\n(${senderAddress})`,
+      attachments: acceptedAttachment ? [acceptedAttachment] : undefined,
+    };
+
+    const activeProvider = getEmailProvider();
+    const demoProvider = getDemoEmailProvider();
+
+    try {
+      if (alwaysRecordDemoNotification) {
+        await demoProvider.sendNotification(notificationPayload);
+        forwardedToCitizen = true;
+      }
+
+      if (activeProvider.name === 'gmail-provider') {
+        await activeProvider.sendNotification(notificationPayload);
+        forwardedToCitizen = true;
+      } else if (!alwaysRecordDemoNotification) {
+        await activeProvider.sendNotification(notificationPayload);
+        forwardedToCitizen = true;
+      }
+      console.log(`[RoadSense Email] Forwarded government response to resident: ${targetCitizenEmail}`);
+    } catch (forwardErr) {
+      console.warn('[RoadSense] Failed to forward authority reply to citizen:', forwardErr);
+    }
+  }
+
+  return { doc, forwardedToCitizen, attachmentOutcome };
+}
+
 /**
  * POST /api/email/sync-replies
  * Synchronize and match incoming replies against sent reports (Phase 15).
@@ -284,43 +495,18 @@ router.post('/sync-replies', async (_req: Request, res: Response, next: NextFunc
     const syncResult = await emailProvider.syncReplies();
 
     const updatedReports: string[] = [];
+    const attachmentResults: Array<{ reportId: string; outcome: InboundAttachmentOutcome }> = [];
 
-    // For every confidently matched reply, update the corresponding report
     for (const match of syncResult.matchedReplies) {
       const doc = await ReportModel.findOne({ reportId: match.reportId });
       if (doc) {
-        if (!doc.emailTrace) {
-          doc.emailTrace = {
-            status: 'AUTHORITY_RESPONSE_RECEIVED',
-            provider: emailProvider.name,
-          };
-        }
-        doc.emailTrace.status = 'AUTHORITY_RESPONSE_RECEIVED';
-        doc.emailTrace.authorityResponse = {
-          sender: match.sender,
-          subject: match.subject,
-          body: match.body,
-          receivedAt: new Date(match.receivedAt),
-          messageId: match.messageId,
-        };
-        await doc.save();
-        updatedReports.push(doc.reportId);
-
-        // Section 16: Forward response to resident via RoadSense sending account
-        const targetCitizenEmail = doc.emailTrace?.reporterEmail || (doc.submission as any)?.reporterEmail;
-        if (targetCitizenEmail) {
-          try {
-            const authorityName = doc.routing?.authorityName || 'Municipal Authority SAS Nagar';
-            const senderAddress = config.gmailUser || 'pangelenepangelene@gmail.com';
-            await emailProvider.sendNotification({
-              to: targetCitizenEmail,
-              subject: `Official Government Response – RoadSense Update – ${doc.reportId}`,
-              body: `Dear Citizen,\n\nThis is an official reply from the government authority regarding your RoadSense road damage report (${doc.reportId}).\n\nReporting Authority:\n${authorityName}\n\nOfficial Government Response:\n"${match.body}"\n\nThis response is being forwarded to you by RoadSense from the designated authority inbox (${match.sender}) and recorded in the RoadSense civic tracking registry.\n\nRoadSense Reference:\n${doc.reportId}\n\nRegards,\nRoadSense Mohali\nCivic Grievance & Infrastructure Redressal Desk\n(${senderAddress})`,
-            });
-            console.log(`[RoadSense Email] Forwarded synced authority response to resident: ${targetCitizenEmail}`);
-          } catch (forwardErr) {
-            console.warn('[RoadSense] Failed to forward authority reply to citizen:', forwardErr);
-          }
+        const result = await processMatchedAuthorityReply({ doc, match });
+        updatedReports.push(result.doc.reportId);
+        if (result.attachmentOutcome) {
+          attachmentResults.push({
+            reportId: result.doc.reportId,
+            outcome: result.attachmentOutcome,
+          });
         }
       }
     }
@@ -330,6 +516,7 @@ router.post('/sync-replies', async (_req: Request, res: Response, next: NextFunc
       matchedCount: syncResult.matchedReplies.length,
       unmatchedCount: syncResult.unmatchedEmails.length,
       updatedReports,
+      attachmentResults,
       unmatchedEmails: syncResult.unmatchedEmails,
     });
   } catch (err) {
@@ -339,113 +526,104 @@ router.post('/sync-replies', async (_req: Request, res: Response, next: NextFunc
 
 /**
  * POST /api/email/simulate-reply
- * Demo helper to simulate an incoming authority reply for a specific report (Phase 15, 16 & 20).
- * Clearly marked as Demo Authority Response.
+ * Demo helper to simulate an incoming authority reply (with optional after-repair photo attachment)
+ * for a specific report (Phase 15, 16 & 20). Clearly marked as Demo Authority Response.
  */
-router.post('/simulate-reply', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const {
-      reportId,
-      body,
-      subject,
-      formatId,
-      from = 'Demo Authority Inbox <onlydemo2112@gmail.com>',
-    } = req.body || {};
+router.post(
+  '/simulate-reply',
+  replyUpload.any(),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const {
+        reportId,
+        body,
+        subject,
+        formatId,
+        from = 'Demo Authority Inbox <onlydemo2112@gmail.com>',
+      } = req.body || {};
 
-    if (!reportId) {
-      return next(createAppError('reportId is required to simulate a reply.', 400, 'BAD_REQUEST'));
-    }
+      if (!reportId) {
+        return next(createAppError('reportId is required to simulate a reply.', 400, 'BAD_REQUEST'));
+      }
 
-    const doc = await ReportModel.findOne({ reportId });
-    if (!doc) {
-      return next(createAppError('Report not found.', 404, 'REPORT_NOT_FOUND'));
-    }
+      const doc = await ReportModel.findOne({ reportId });
+      if (!doc) {
+        return next(createAppError('Report not found.', 404, 'REPORT_NOT_FOUND'));
+      }
 
-    const authorityName = doc.routing?.authorityName || 'Municipal Authority SAS Nagar';
-    const demoProvider = getDemoEmailProvider();
-    const replySubject = subject || `Re: Road Damage Complaint – ${doc.reportId}`;
+      const authorityName = doc.routing?.authorityName || 'Municipal Authority SAS Nagar';
+      const demoProvider = getDemoEmailProvider();
+      const replySubject = subject || `Re: Road Damage Complaint – ${doc.reportId}`;
 
-    // Generate dynamic authority response if not provided explicitly
-    const resolvedBody =
-      body || getDynamicAuthorityResponse(doc.reportId, formatId, authorityName).body;
+      const resolvedBody =
+        body || getDynamicAuthorityResponse(doc.reportId, formatId, authorityName).body;
 
-    // Enqueue reply in demo mailbox
-    demoProvider.enqueueIncomingReply({
-      from,
-      to: 'onlydemo2112@gmail.com',
-      subject: replySubject,
-      body: resolvedBody,
-      threadId: doc.emailThreadId,
-      inReplyTo: doc.emailMessageId,
-    });
+      // Resolve optional attachment from multipart file or JSON base64 payload
+      const attachments: EmailAttachment[] = [];
+      const files = (req as Request & { files?: Express.Multer.File[] }).files;
+      const uploadedFile = Array.isArray(files) && files.length > 0 ? files[0] : undefined;
 
-    // Run synchronization
-    const syncResult = await demoProvider.syncReplies();
-    let forwardedToCitizen = false;
+      if (uploadedFile?.buffer) {
+        attachments.push({
+          filename: uploadedFile.originalname || 'after_repair.jpg',
+          content: uploadedFile.buffer,
+          contentType: uploadedFile.mimetype || 'image/jpeg',
+        });
+      } else if (req.body?.attachment?.contentBase64 || req.body?.imageBase64) {
+        const rawBase64 = (
+          req.body.attachment?.contentBase64 || req.body.imageBase64
+        ).replace(/^data:image\/\w+;base64,/, '');
+        attachments.push({
+          filename: req.body.attachment?.filename || req.body.fileName || 'after_repair.jpg',
+          content: Buffer.from(rawBase64, 'base64'),
+          contentType: req.body.attachment?.contentType || req.body.mimeType || 'image/jpeg',
+        });
+      }
 
-    for (const match of syncResult.matchedReplies) {
-      if (match.reportId === doc.reportId) {
-        doc.emailTrace = {
-          ...(doc.emailTrace || { status: 'AUTHORITY_RESPONSE_RECEIVED' }),
-          status: 'AUTHORITY_RESPONSE_RECEIVED',
-          authorityResponse: {
-            sender: match.sender,
-            subject: match.subject,
-            body: match.body,
-            receivedAt: new Date(match.receivedAt),
-            messageId: match.messageId,
-          },
-        };
-        await doc.save();
+      demoProvider.enqueueIncomingReply({
+        from,
+        to: 'onlydemo2112@gmail.com',
+        subject: replySubject,
+        body: resolvedBody,
+        threadId: doc.emailThreadId,
+        inReplyTo: doc.emailMessageId,
+        attachments: attachments.length > 0 ? attachments : undefined,
+      });
 
-        // Forward government response to resident via RoadSense sending account
-        const targetCitizenEmail =
-          doc.emailTrace?.reporterEmail ||
-          (req.body && req.body.citizenEmail) ||
-          (doc.submission as any)?.reporterEmail;
+      const syncResult = await demoProvider.syncReplies();
+      let latestDoc: IReportDocument = doc;
+      let forwardedToCitizen = false;
+      let attachmentOutcome: InboundAttachmentOutcome | undefined;
 
-        if (targetCitizenEmail) {
-          try {
-            const senderAddress = config.gmailUser || 'pangelenepangelene@gmail.com';
-            // Record notification in demoProvider registry
-            await demoProvider.sendNotification({
-              to: targetCitizenEmail,
-              subject: `Official Government Response – RoadSense Update – ${doc.reportId}`,
-              body: `Dear Citizen,\n\nThis is an official reply from the government authority regarding your RoadSense road damage report (${doc.reportId}).\n\nReporting Authority:\n${authorityName}\n\nOfficial Government Response:\n"${match.body}"\n\nThis response is being forwarded to you by RoadSense from the designated authority inbox (${match.sender}) and recorded in the RoadSense civic tracking registry.\n\nRoadSense Reference:\n${doc.reportId}\n\nRegards,\nRoadSense Mohali\nCivic Grievance & Infrastructure Redressal Desk\n(${senderAddress})`,
-            });
-            forwardedToCitizen = true;
-
-            // If live Gmail provider is configured, also deliver the real notification email over SMTP
-            const activeProvider = getEmailProvider();
-            if (activeProvider.name === 'gmail-smtp') {
-              try {
-                await activeProvider.sendNotification({
-                  to: targetCitizenEmail,
-                  subject: `Official Government Response – RoadSense Update – ${doc.reportId}`,
-                  body: `Dear Citizen,\n\nThis is an official reply from the government authority regarding your RoadSense road damage report (${doc.reportId}).\n\nReporting Authority:\n${authorityName}\n\nOfficial Government Response:\n"${match.body}"\n\nThis response is being forwarded to you by RoadSense from the designated authority inbox (${match.sender}) and recorded in the RoadSense civic tracking registry.\n\nRoadSense Reference:\n${doc.reportId}\n\nRegards,\nRoadSense Mohali\nCivic Grievance & Infrastructure Redressal Desk\n(${senderAddress})`,
-                });
-              } catch (smtpErr) {
-                console.warn('[RoadSense] SMTP delivery of notification to citizen failed:', smtpErr);
-              }
-            }
-            console.log(`[RoadSense Email] Forwarded government response to resident: ${targetCitizenEmail}`);
-          } catch (forwardErr) {
-            console.warn('[RoadSense] Failed to forward government reply to citizen:', forwardErr);
-          }
+      for (const match of syncResult.matchedReplies) {
+        if (match.reportId === doc.reportId) {
+          const outcome = await processMatchedAuthorityReply({
+            doc: latestDoc,
+            match,
+            fallbackCitizenEmail: req.body?.citizenEmail,
+            alwaysRecordDemoNotification: true,
+          });
+          latestDoc = outcome.doc;
+          forwardedToCitizen = outcome.forwardedToCitizen;
+          attachmentOutcome = outcome.attachmentOutcome;
         }
       }
-    }
 
-    res.status(200).json({
-      ok: true,
-      reportId: doc.reportId,
-      authorityResponse: doc.emailTrace?.authorityResponse,
-      forwardedToCitizen,
-      status: doc.emailTrace?.status,
-    });
-  } catch (err) {
-    next(err);
+      res.status(200).json({
+        ok: true,
+        reportId: latestDoc.reportId,
+        reportStatus: latestDoc.status,
+        authorityResponse: latestDoc.emailTrace?.authorityResponse,
+        forwardedToCitizen,
+        status: latestDoc.emailTrace?.status,
+        resolution: latestDoc.resolution,
+        resolutionAuditTrail: latestDoc.resolutionAuditTrail,
+        attachmentOutcome,
+      });
+    } catch (err) {
+      next(err);
+    }
   }
-});
+);
 
 export { router as emailRouter };

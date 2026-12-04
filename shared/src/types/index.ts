@@ -387,6 +387,7 @@ export interface ResolutionAuditEntry {
   timestamp: string; // ISO-8601
   performedByRole: string;
   performedByEmail?: string;
+  source?: string;
   notes?: string;
 }
 

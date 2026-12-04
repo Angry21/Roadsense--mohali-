@@ -32,22 +32,41 @@ Ensure the following are installed and configured:
 
 ## 3. How to Start the Application
 
-### Option A: Running with Two Separate Terminals (Recommended)
+### Single Command to Run Everything (Recommended)
 
-#### Terminal 1 — Backend API Server
+Run this one command in Windows PowerShell to activate `.venv` and launch the **YOLOv8 Inference Microservice** (`http://127.0.0.1:5005`), **Backend API Server** (`http://localhost:4000`), and **Frontend Web App** (`http://localhost:5173`), then automatically open the app in your browser:
+
+```powershell
+cd "d:\EXAMS\sem 7\Roadsense"; . .\.venv\Scripts\Activate.ps1; .\run-roadsense.ps1
+```
+
+*(Alternatively, double-click `start-roadsense.bat` in File Explorer — it invokes the same script with execution policy bypass enabled.)*
+
+> [!NOTE]
+> Avoid `npm run dev` on Windows: npm executes `"&"` via `cmd.exe` sequentially, which keeps the terminal blocked on the backend server and never launches the frontend or YOLO daemon. Always use the single command above (`.\run-roadsense.ps1`) or the separate terminal commands below.
+
+---
+
+### Manual Start (Three Separate Terminals)
+
+If you prefer running each service manually in its own PowerShell window:
+
+#### Terminal 1 — Fast YOLOv8 Inference Engine
 ```powershell
 cd "d:\EXAMS\sem 7\Roadsense"
 . .\.venv\Scripts\Activate.ps1
-npm run dev:server
-```
-*Expected output:*
-```text
-[RoadSense Server] Running on http://localhost:4000
-[MongoDB] Connected to MongoDB Atlas cluster0
-[AI Provider] Local YOLOv8 engine initialized (pothole_yolov8.pt)
+python server/src/services/ai/yolo_inference.py --serve --port 5005
 ```
 
-#### Terminal 2 — Frontend Web Client
+#### Terminal 2 — Backend API Server
+```powershell
+cd "d:\EXAMS\sem 7\Roadsense"
+. .\.venv\Scripts\Activate.ps1
+npm run start --workspace=server
+```
+*(Or `npm run dev:server` during active backend development.)*
+
+#### Terminal 3 — Frontend Web Client
 ```powershell
 cd "d:\EXAMS\sem 7\Roadsense"
 . .\.venv\Scripts\Activate.ps1
@@ -59,15 +78,6 @@ npm run dev:client
 
   ➜  Local:   http://localhost:5173/
   ➜  Network: use --host to expose
-```
-
----
-
-### Option B: Concurrent Run in a Single Terminal
-```powershell
-cd "d:\EXAMS\sem 7\Roadsense"
-. .\.venv\Scripts\Activate.ps1
-npm run dev
 ```
 
 ---
@@ -149,7 +159,7 @@ To verify the entire monorepo before demonstrations:
 # 1. Activate Environment
 . .\.venv\Scripts\Activate.ps1
 
-# 2. Run All 28 Test Suites (155 Server tests + 100 Client tests = 255 passing)
+# 2. Run All 31 Test Suites (196 Server tests + 102 Client tests = 298 passing)
 npm test
 
 # 3. Verify TypeScript Types Across Shared, Server, Client
@@ -170,5 +180,5 @@ npm run build
 | :--- | :--- | :--- |
 | `Activate.ps1 cannot be loaded` | PowerShell execution policy restricted | Run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` in your session. |
 | `Port 4000 already in use` | Previous server process still running | Run `Get-Process -Id (Get-NetTCPConnection -LocalPort 4000).OwningProcess \| Stop-Process -Force` in PowerShell. |
-| `MongoDB connection timeout` | Network / IP address change on Atlas | Atlas allows all IPs (`0.0.0.0/0`) with the existing credentials in `.env`. Ensure your internet is connected. |
+| `MongoDB connection timeout` / `querySrv ENOTFOUND` | Atlas cluster unavailable/paused, DNS SRV blocked, or IP not whitelisted | Switch `MONGODB_URI=mongodb://localhost:27017/roadsense` (e.g. local Docker `mongo:8`) in `.env` and `server/.env`, or update `MONGODB_URI` to an active Atlas cluster with `0.0.0.0/0` whitelisted. |
 | `YOLO inference timeout` | Heavy CPU load on older hardware | Increase `AI_TIMEOUT_MS=30000` in `server/.env` if needed. |

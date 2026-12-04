@@ -43,6 +43,7 @@ export interface IncomingEmailMessage {
   receivedAt: string; // ISO-8601
   inReplyTo?: string;
   references?: string[];
+  attachments?: EmailAttachment[];
 }
 
 export interface MatchedReply {
@@ -53,6 +54,7 @@ export interface MatchedReply {
   subject: string;
   body: string;
   receivedAt: string; // ISO-8601
+  attachments?: EmailAttachment[];
 }
 
 export interface SyncRepliesResult {
@@ -64,6 +66,7 @@ export interface SendNotificationOptions {
   to: string;
   subject: string;
   body: string;
+  attachments?: EmailAttachment[];
 }
 
 export interface EmailProvider {

@@ -448,6 +448,7 @@ const reportSchema = new Schema<IReportDocument>(
         timestamp: { type: String },
         performedByRole: { type: String },
         performedByEmail: { type: String },
+        source: { type: String },
         notes: { type: String },
       },
     ],

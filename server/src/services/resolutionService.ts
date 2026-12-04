@@ -12,13 +12,14 @@
  */
 
 import crypto from 'crypto';
-import type {
-  ResolutionEvidence,
-  ResolutionOpticalInspection,
-  ResolutionAuditEntry,
-  LocationEvidence,
-  ReportStatus,
-  DamageType,
+import {
+  parseExifGps,
+  type ResolutionEvidence,
+  type ResolutionOpticalInspection,
+  type ResolutionAuditEntry,
+  type LocationEvidence,
+  type ReportStatus,
+  type DamageType,
 } from '@roadsense/shared';
 import { ReportModel, IReportDocument } from '../models/Report.js';
 import { saveOriginalImage } from './imageStorage.js';
@@ -35,6 +36,7 @@ export interface SubmitResolutionOptions {
   location?: LocationEvidence | null;
   submittedByRole?: 'citizen' | 'official' | 'inspector';
   submittedByEmail?: string;
+  source?: 'web_upload' | 'email_reply';
   notes: string;
 }
 
@@ -67,6 +69,7 @@ export class ResolutionService {
       location,
       submittedByRole = 'citizen',
       submittedByEmail,
+      source = 'web_upload',
       notes,
     } = options;
 
@@ -126,14 +129,29 @@ export class ResolutionService {
       mimeType
     );
 
-    // 5. Geospatial proximity check
+    // 5. Geospatial proximity check (explicit coordinates or embedded EXIF GPS)
+    let resolvedLocation: LocationEvidence | null = location || null;
+    if (!resolvedLocation) {
+      const parsedExif = parseExifGps(imageBuffer);
+      if (parsedExif.hasGps && parsedExif.latitude !== null && parsedExif.longitude !== null) {
+        resolvedLocation = {
+          latitude: parsedExif.latitude,
+          longitude: parsedExif.longitude,
+          accuracyMeters: 10,
+          capturedAt: parsedExif.capturedAt || new Date().toISOString(),
+          source: 'exif',
+          altitudeMeters: parsedExif.altitudeMeters ?? undefined,
+        };
+      }
+    }
+
     let distanceFromOriginalMeters: number | undefined = undefined;
-    if (location && Number.isFinite(location.latitude) && Number.isFinite(location.longitude)) {
+    if (resolvedLocation && Number.isFinite(resolvedLocation.latitude) && Number.isFinite(resolvedLocation.longitude)) {
       if (doc.location?.coordinates && doc.location.coordinates.length === 2) {
         const origLon = doc.location.coordinates[0];
         const origLat = doc.location.coordinates[1];
         distanceFromOriginalMeters = Math.round(
-          haversineDistanceMeters(origLat, origLon, location.latitude, location.longitude)
+          haversineDistanceMeters(origLat, origLon, resolvedLocation.latitude, resolvedLocation.longitude)
         );
       }
     }
@@ -144,7 +162,8 @@ export class ResolutionService {
       damageType: null,
       potholesDetected: 0,
       confidence: 0,
-      summary: 'Optical inspection: No active pothole detected on after-repair photo.',
+      summary:
+        'Optical check found 0 visible surface cavities (optical check only; does not certify asphalt compaction or structural integrity) — awaiting human verification before final closure.',
     };
 
     try {
@@ -153,8 +172,16 @@ export class ResolutionService {
         mimeType,
       });
 
-      const count = (aiResult.analysis as any).detectionCount ?? (aiResult.analysis as any).boxes?.length ?? 0;
-      const conf = (aiResult.analysis as any).modelConfidence ?? (aiResult.analysis as any).boxes?.[0]?.confidence ?? 0;
+      const count =
+        (aiResult.analysis as any).detection_count ??
+        (aiResult.analysis as any).detectionCount ??
+        (aiResult.analysis as any).boxes?.length ??
+        0;
+      const conf =
+        (aiResult.analysis as any).model_confidence ??
+        (aiResult.analysis as any).modelConfidence ??
+        (aiResult.analysis as any).boxes?.[0]?.confidence ??
+        0;
 
       if (count > 0) {
         opticalInspection = {
@@ -162,7 +189,7 @@ export class ResolutionService {
           damageType: (aiResult.analysis.damage_type as DamageType) || 'pothole',
           potholesDetected: count,
           confidence: Number(conf.toFixed(3)),
-          summary: `Caution: Optical damage detector identified ${count} potential surface defect(s) (confidence: ${(conf * 100).toFixed(1)}%). Requires rigorous human inspection before final closure.`,
+          summary: `Caution: Optical damage detector identified ${count} potential surface defect(s) (confidence: ${(conf * 100).toFixed(1)}%). Optical check only; does not certify asphalt compaction or structural integrity — requires rigorous human inspection before final closure.`,
         };
       } else {
         opticalInspection = {
@@ -170,17 +197,21 @@ export class ResolutionService {
           damageType: null,
           potholesDetected: 0,
           confidence: 0,
-          summary: 'Optical inspection: No active pothole detected on after-repair photo. Pending final administrative/citizen verification.',
+          summary:
+            'Optical check found 0 visible surface cavities (optical check only; does not certify asphalt compaction or structural integrity) — awaiting human verification before final closure.',
         };
       }
     } catch (aiErr) {
       console.warn('[ResolutionService] Optical inspection warning:', (aiErr as Error)?.message);
-      opticalInspection.summary = 'Optical inspection skipped or unavailable. Manual human review required.';
+      opticalInspection.summary =
+        'Optical inspection skipped or unavailable (optical check only; does not certify asphalt compaction or structural integrity). Manual human review required.';
     }
 
-    // Append distance notice if location is noticeably far (> 150m)
+    // Append distance notice if location is noticeably far (> 150m) or missing EXIF GPS
     if (distanceFromOriginalMeters !== undefined && distanceFromOriginalMeters > 150) {
       opticalInspection.summary += ` | Warning: Resolution photo location is ${distanceFromOriginalMeters}m away from original reported coordinates.`;
+    } else if (!resolvedLocation) {
+      opticalInspection.summary += ' | Manual review required: no EXIF GPS coordinates present on after-repair photo.';
     }
 
     // 7. Assemble Resolution Evidence record
@@ -197,12 +228,12 @@ export class ResolutionService {
         filePath: storedImage.filePath,
         uploadedAt: storedImage.uploadedAt,
       },
-      location: location
+      location: resolvedLocation
         ? {
-            latitude: location.latitude,
-            longitude: location.longitude,
-            accuracyMeters: location.accuracyMeters,
-            source: location.source,
+            latitude: resolvedLocation.latitude,
+            longitude: resolvedLocation.longitude,
+            accuracyMeters: resolvedLocation.accuracyMeters,
+            source: resolvedLocation.source,
             distanceFromOriginalMeters,
           }
         : undefined,
@@ -231,6 +262,7 @@ export class ResolutionService {
       timestamp: new Date().toISOString(),
       performedByRole: submittedByRole,
       performedByEmail: submittedByEmail,
+      source,
       notes: notes?.trim() || 'Submitted after-repair photograph evidence.',
     };
     doc.resolutionAuditTrail.push(auditEntry);

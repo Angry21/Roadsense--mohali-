@@ -16,8 +16,10 @@ import crypto from 'crypto';
 import { config } from '../../config/index.js';
 import type {
   EmailProvider,
+  EmailAttachment,
   SendComplaintOptions,
   SendComplaintResult,
+  SendNotificationOptions,
   IncomingEmailMessage,
   SyncRepliesResult,
   MatchedReply,
@@ -57,9 +59,17 @@ export class DemoEmailProvider implements EmailProvider {
     return result;
   }
 
-  private notifications: Array<{ from: string; to: string; subject: string; body: string; sentAt: string; messageId: string }> = [];
+  private notifications: Array<{
+    from: string;
+    to: string;
+    subject: string;
+    body: string;
+    sentAt: string;
+    messageId: string;
+    attachments?: EmailAttachment[];
+  }> = [];
 
-  async sendNotification(options: { to: string; subject: string; body: string }): Promise<{ messageId: string }> {
+  async sendNotification(options: SendNotificationOptions): Promise<{ messageId: string }> {
     const messageId = `<RS-UPDATE-${crypto.randomBytes(6).toString('hex')}@demo.roadsense.mohali>`;
     const from = `"${config.senderName}" <${config.gmailUser || 'pangelenepangelene@gmail.com'}>`;
     this.notifications.push({
@@ -69,6 +79,7 @@ export class DemoEmailProvider implements EmailProvider {
       body: options.body,
       sentAt: new Date().toISOString(),
       messageId,
+      attachments: options.attachments,
     });
     return { messageId };
   }
@@ -97,6 +108,7 @@ export class DemoEmailProvider implements EmailProvider {
     threadId?: string;
     inReplyTo?: string;
     references?: string[];
+    attachments?: EmailAttachment[];
   }): IncomingEmailMessage {
     const messageId = `<INCOMING-${crypto.randomBytes(6).toString('hex')}@authority.gov.in>`;
     const incoming: IncomingEmailMessage = {
@@ -109,6 +121,7 @@ export class DemoEmailProvider implements EmailProvider {
       receivedAt: new Date().toISOString(),
       inReplyTo: reply.inReplyTo,
       references: reply.references,
+      attachments: reply.attachments,
     };
 
     this.incomingQueue.push(incoming);
@@ -177,6 +190,7 @@ export class DemoEmailProvider implements EmailProvider {
           subject: incoming.subject,
           body: incoming.body,
           receivedAt: incoming.receivedAt,
+          attachments: incoming.attachments,
         };
         newMatched.push(matched);
         this.processedReplies.push(matched);

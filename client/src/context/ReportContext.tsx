@@ -115,12 +115,14 @@ export function ReportProvider({
       setImageFile(file);
       setPreviewUrl(nextUrl);
 
-      setDraft((prev) => {
-        // Always transition through image_ready first (per state machine).
-        // If initialLocation explicitly passed, use it; otherwise clear stale location.
+      setDraft(() => {
+        // Replacing the photo starts a fresh pipeline from image_ready so stale
+        // analysis, routing, duplicate, complaint, and report IDs from any prior
+        // photo are never carried over to the new evidence image.
+        const freshBase = createInitialDraft();
         const resolvedLocation = initialLocation !== undefined ? initialLocation : null;
         let updated: ReportDraft = {
-          ...prev,
+          ...freshBase,
           image: evidence,
           location: resolvedLocation,
           status: 'image_ready',
@@ -145,12 +147,7 @@ export function ReportProvider({
     setImageFile(null);
     setPreviewUrl(null);
 
-    setDraft((prev) => ({
-      ...prev,
-      image: null,
-      status: 'created',
-      updatedAt: new Date().toISOString(),
-    }));
+    setDraft(createInitialDraft());
   }, []);
 
   const setLocation = useCallback((location: LocationEvidence) => {
