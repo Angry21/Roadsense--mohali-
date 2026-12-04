@@ -66,7 +66,7 @@ function renderHistoryPage() {
   );
 }
 
-describe('HistoryPage Component (My Reports)', () => {
+describe('HistoryPage Component (Public Pothole Library)', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
   });
@@ -75,7 +75,7 @@ describe('HistoryPage Component (My Reports)', () => {
     vi.restoreAllMocks();
   });
 
-  it('renders loading spinner initially while fetching report history', async () => {
+  it('renders loading spinner initially while fetching Public Pothole Library', async () => {
     let resolveReports!: (val: unknown) => void;
     const pendingPromise = new Promise((res) => {
       resolveReports = res;
@@ -87,7 +87,7 @@ describe('HistoryPage Component (My Reports)', () => {
 
     renderHistoryPage();
 
-    expect(screen.getByText(/Loading your report history…/i)).toBeInTheDocument();
+    expect(screen.getByText(/Loading Public Pothole Library…/i)).toBeInTheDocument();
     expect(screen.getByRole('status')).toBeInTheDocument();
 
     await act(async () => {
@@ -99,7 +99,7 @@ describe('HistoryPage Component (My Reports)', () => {
     });
   });
 
-  it('renders empty state when no reports have been saved', async () => {
+  it('renders empty state when no public reports match', async () => {
     vi.spyOn(apiClient, 'getReports').mockResolvedValue({
       ok: true,
       reports: [],
@@ -113,7 +113,7 @@ describe('HistoryPage Component (My Reports)', () => {
     });
 
     expect(
-      screen.getByText(/You haven't saved any road damage reports from this device yet/i)
+      screen.getByText(/No public road damage reports have been submitted to Mohali RoadSense yet/i)
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Start a new report/i })).toHaveAttribute(
       'href',
@@ -216,7 +216,7 @@ describe('HistoryPage Component (My Reports)', () => {
     renderHistoryPage();
 
     await waitFor(() => {
-      expect(screen.getByText(/Unable to load report history/i)).toBeInTheDocument();
+      expect(screen.getByText(/Unable to load Public Pothole Library/i)).toBeInTheDocument();
     });
 
     const getSpy = vi.spyOn(apiClient, 'getReports').mockResolvedValue({
@@ -230,6 +230,90 @@ describe('HistoryPage Component (My Reports)', () => {
 
     await waitFor(() => {
       expect(getSpy).toHaveBeenCalled();
+    });
+  });
+
+  it('filters by Mohali area chip and status, hides citizen PII, and renders side-by-side before/after photos without citizen closure controls', async () => {
+    const resolvedReport: ReportHistoryItem = {
+      reportId: 'RS-MHL-FIXED-701',
+      imageId: 'IMG-BEFORE-701',
+      areaLabel: 'Sector 70',
+      createdAt: '2026-12-04T08:00:00.000Z',
+      location: { latitude: 30.7046, longitude: 76.7179, accuracyMeters: 10 },
+      ai: { assessment: 'damaged', damageType: 'pothole', severity: null, description: 'Patched road.', modelConfidence: 0.89 },
+      routingStatus: 'routed',
+      suggestedAuthorityName: 'Municipal Corporation SAS Nagar (Mohali)',
+      duplicate: { isPossibleDuplicate: false, matchedReportId: null, distanceMeters: null, reason: 'Unique' },
+      status: 'resolved',
+      emailTrace: {
+        status: 'AUTHORITY_RESPONSE_RECEIVED',
+        sendReporterCopy: true,
+        reporterEmail: 'secret.resident@example.com',
+      } as any,
+      resolution: {
+        resolutionId: 'RES-701',
+        afterPhoto: {
+          imageId: 'IMG-AFTER-701',
+          fileName: 'mohali_sector70_fixed_exif.jpg',
+          mimeType: 'image/jpeg',
+          sizeBytes: 120000,
+          width: 1200,
+          height: 800,
+          sha256: 'deadbeef1234567890',
+          uploadedAt: '2026-12-04T11:00:00.000Z',
+        },
+        location: { latitude: 30.70465, longitude: 76.71792, source: 'exif', distanceFromOriginalMeters: 14.2 },
+        submittedByRole: 'official',
+        notes: 'Asphalt patched.',
+        submittedAt: '2026-12-04T11:00:00.000Z',
+        verificationStatus: 'verified',
+        verifiedBy: 'Authority Verified Email Pipeline',
+        verificationNotes: 'All 4 gates passed',
+        opticalInspection: {
+          assessment: 'undamaged',
+          damageType: null,
+          potholesDetected: 0,
+          confidence: 0,
+          summary: 'Verified: 0 visible surface cavities detected via full-frame YOLOv8.',
+        },
+      },
+    };
+
+    const getSpy = vi.spyOn(apiClient, 'getReports').mockResolvedValue({
+      ok: true,
+      reports: [resolvedReport],
+      requestId: 'req-lib-1',
+    });
+
+    renderHistoryPage();
+
+    await waitFor(() => {
+      expect(screen.getByText('RS-MHL-FIXED-701')).toBeInTheDocument();
+    });
+
+    // Side-by-side before & after images present
+    const images = screen.getAllByRole('img');
+    expect(images).toHaveLength(2);
+    expect(images[0]).toHaveAttribute('src', '/api/images/IMG-BEFORE-701');
+    expect(images[1]).toHaveAttribute('src', '/api/images/IMG-AFTER-701');
+    expect(screen.getByText(/14.2m from original report/i)).toBeInTheDocument();
+
+    // Expand details and confirm zero citizen email PII & zero citizen closure buttons
+    fireEvent.click(screen.getByRole('button', { name: /Show details ▼/i }));
+    const bodyText = document.body.textContent || '';
+    expect(bodyText).not.toContain('secret.resident@example.com');
+    expect(screen.queryByRole('button', { name: /Submit After-Repair Evidence/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Verify & Close Complaint/i })).not.toBeInTheDocument();
+
+    // Area chip & status filter trigger API query parameters
+    fireEvent.click(screen.getByRole('button', { name: 'Sector 70' }));
+    await waitFor(() => {
+      expect(getSpy).toHaveBeenCalledWith({ area: 'Sector 70', status: 'all' });
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fixed / Resolved' }));
+    await waitFor(() => {
+      expect(getSpy).toHaveBeenCalledWith({ area: 'Sector 70', status: 'resolved' });
     });
   });
 });

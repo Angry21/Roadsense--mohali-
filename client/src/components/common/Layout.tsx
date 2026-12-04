@@ -92,7 +92,7 @@ export function Layout({ children }: LayoutProps) {
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
               }`}
             >
-              My Reports
+              Public Library
             </Link>
             <Link
               to="/sources"
@@ -153,7 +153,7 @@ export function Layout({ children }: LayoutProps) {
                 isActive('/history') ? 'bg-blue-50 text-blue-700 font-semibold' : 'text-slate-700 hover:bg-slate-50'
               }`}
             >
-              📋 My Reports
+              📋 Public Library
             </Link>
             <Link
               to="/sources"

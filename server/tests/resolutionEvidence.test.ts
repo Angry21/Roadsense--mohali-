@@ -291,37 +291,37 @@ describe('Accountable Complaint Closure & Resolution Evidence (Section 4)', () =
     expect(rejected.resolutionAuditTrail[0].newStatus).toBe('rejected_closure');
   });
 
-  // 6. HTTP API: POST /api/reports/:id/resolution validation
-  it('6. POST /api/reports/:id/resolution rejects request when image is missing', async () => {
+  // 6. HTTP API: POST /api/reports/:id/resolution blocked for citizen/public callers
+  it('6. POST /api/reports/:id/resolution returns 403 AUTHORITY_ONLY_CLOSURE', async () => {
     const res = await request(app)
       .post('/api/reports/RS-MHL-20261101-ABCD05/resolution')
       .set('X-RoadSense-Installation-Id', installationId)
-      .send({ notes: 'No photo provided' });
+      .send({ notes: 'Citizen closure attempt' });
 
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(403);
     expect(res.body.ok).toBe(false);
-    expect(res.body.error.code).toBe('IMG_REQUIRED');
+    expect(res.body.error.code).toBe('AUTHORITY_ONLY_CLOSURE');
   });
 
-  // 7. HTTP API: POST /api/reports/:id/verify-resolution validation
-  it('7. POST /api/reports/:id/verify-resolution validates action parameter', async () => {
+  // 7. HTTP API: POST /api/reports/:id/verify-resolution blocked for citizen/public callers
+  it('7. POST /api/reports/:id/verify-resolution returns 403 AUTHORITY_ONLY_CLOSURE', async () => {
     const res = await request(app)
       .post('/api/reports/RS-MHL-20261101-ABCD06/verify-resolution')
       .set('X-RoadSense-Installation-Id', installationId)
-      .send({ action: 'invalid_action' });
+      .send({ action: 'verify' });
 
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(403);
     expect(res.body.ok).toBe(false);
-    expect(res.body.error.message).toContain("Action must be either 'verify' or 'reject'");
+    expect(res.body.error.code).toBe('AUTHORITY_ONLY_CLOSURE');
   });
 
-  // 8. Server Guardrail: Direct status transition to resolved blocked without after-repair photo
-  it('8. patchReport blocks transition to resolved without mandatory after-repair photo evidence', async () => {
+  // 8. Server Guardrail: Direct status transition to resolved blocked via patchReport (AUTHORITY_ONLY_CLOSURE)
+  it('8. patchReport blocks direct transition to resolved with 403 AUTHORITY_ONLY_CLOSURE', async () => {
     vi.spyOn(dbConnection, 'isDBConnected').mockReturnValue(true);
     const mockDoc: any = {
       reportId: 'RS-MHL-20261101-ABCD07',
       installationId,
-      status: 'resolution_submitted',
+      status: 'submitted_by_user',
       save: vi.fn().mockResolvedValue(true),
     };
 
@@ -334,21 +334,16 @@ describe('Accountable Complaint Closure & Resolution Evidence (Section 4)', () =
         { status: 'resolved' },
         installationId
       )
-    ).rejects.toThrow('mandatory after-repair photographic evidence is required');
+    ).rejects.toThrow('Only verified municipal authority email channels can close or resolve reports');
   });
 
-  // 9. Server Guardrail: Direct status transition to resolved blocked before human verification review
-  it('9. patchReport blocks transition to resolved if verificationStatus is pending_review', async () => {
+  // 9. Server Guardrail: Citizen cannot submit resolution_submitted or resolution object via patchReport
+  it('9. patchReport blocks setting resolution_submitted or resolution with 403 AUTHORITY_ONLY_CLOSURE', async () => {
     vi.spyOn(dbConnection, 'isDBConnected').mockReturnValue(true);
     const mockDoc: any = {
       reportId: 'RS-MHL-20261101-ABCD08',
       installationId,
-      status: 'resolution_submitted',
-      resolution: {
-        resolutionId: 'RES-101',
-        afterPhoto: { fileName: 'photo.jpg' },
-        verificationStatus: 'pending_review',
-      },
+      status: 'submitted_by_user',
       save: vi.fn().mockResolvedValue(true),
     };
 
@@ -358,9 +353,9 @@ describe('Accountable Complaint Closure & Resolution Evidence (Section 4)', () =
     await expect(
       persistence.patchReport(
         mockDoc.reportId,
-        { status: 'resolved' },
+        { status: 'resolution_submitted' },
         installationId
       )
-    ).rejects.toThrow('after-repair resolution evidence must be reviewed and verified first');
+    ).rejects.toThrow('Only verified municipal authority email channels can close or resolve reports');
   });
 });

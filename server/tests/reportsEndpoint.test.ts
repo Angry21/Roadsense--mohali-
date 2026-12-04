@@ -107,7 +107,9 @@ class InMemoryPersistenceService implements PersistenceService {
     };
   }
 
-  async getHistory(installationId: string): Promise<ReportHistoryItem[]> {
+  async getHistory(
+    filtersOrInstallationId?: { area?: string; status?: string } | string
+  ): Promise<ReportHistoryItem[]> {
     if (this.shouldFailWithDbError) {
       throw new DatabaseError(
         'DB_UNAVAILABLE',
@@ -115,10 +117,42 @@ class InMemoryPersistenceService implements PersistenceService {
       );
     }
 
+    const filters =
+      typeof filtersOrInstallationId === 'object' && filtersOrInstallationId !== null
+        ? filtersOrInstallationId
+        : {};
+
     return this.reports
-      .filter((r) => r.installationId === installationId)
+      .filter((r) => {
+        if (filters.status && filters.status !== 'all') {
+          if (filters.status === 'open' && ['resolved', 'cancelled', 'failed'].includes(r.status)) {
+            return false;
+          }
+          if (filters.status === 'resolved' && r.status !== 'resolved') {
+            return false;
+          }
+        }
+        if (filters.area && filters.area.trim().length > 0) {
+          const needle = filters.area.trim().toLowerCase();
+          const haystack = [
+            r.reportId,
+            r.complaint?.locationNote,
+            r.complaint?.subject,
+            r.complaint?.body,
+            r.payload.routing.route?.authorityName,
+          ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+          if (!haystack.includes(needle)) {
+            return false;
+          }
+        }
+        return true;
+      })
       .map((r) => ({
         reportId: r.reportId,
+        imageId: r.payload.image.imageId,
         createdAt: r.createdAt.toISOString(),
         location: r.payload.location
           ? {
@@ -135,6 +169,7 @@ class InMemoryPersistenceService implements PersistenceService {
         },
         routingStatus: r.payload.routing.status,
         suggestedAuthorityName: r.payload.routing.route?.authorityName,
+        areaLabel: r.complaint?.locationNote,
         duplicate: r.duplicate,
         status: r.status,
         complaint: r.complaint,
@@ -217,6 +252,9 @@ class InMemoryPersistenceService implements PersistenceService {
           throw createAppError('Complaint body cannot be empty.', 400, 'BAD_REQUEST');
         }
         found.complaint.body = patch.complaint.body.trim();
+      }
+      if (patch.complaint.locationNote !== undefined) {
+        found.complaint.locationNote = String(patch.complaint.locationNote).trim();
       }
       found.complaint.isEdited = true;
       found.complaint.editedAt = new Date().toISOString();
@@ -392,8 +430,8 @@ describe('POST /api/reports & GET /api/reports API Endpoint Tests', () => {
     });
   });
 
-  describe('GET /api/reports (History & Installation Isolation)', () => {
-    it('returns empty array when installation has no reports', async () => {
+  describe('GET /api/reports (Public Pothole Library, Anonymity & Filters)', () => {
+    it('returns empty array when no reports exist yet', async () => {
       const res = await request(app)
         .get('/api/reports')
         .set('X-RoadSense-Installation-Id', 'fresh-device-zero-reports');
@@ -403,29 +441,63 @@ describe('POST /api/reports & GET /api/reports API Endpoint Tests', () => {
       expect(res.body.reports).toEqual([]);
     });
 
-    it('strictly isolates report history by installation identifier', async () => {
-      // 1. User A creates a report
-      await request(app)
+    it('shares Public Pothole Library across devices with zero PII and supports area & status filtering', async () => {
+      // 1. User A creates a report and annotates Sector 70
+      const created = await request(app)
         .post('/api/reports')
         .set('X-RoadSense-Installation-Id', 'device-user-A')
         .send(validPayload);
 
-      // 2. User A retrieves history -> receives 1 report
-      const resA = await request(app)
-        .get('/api/reports')
-        .set('X-RoadSense-Installation-Id', 'device-user-A');
+      await request(app)
+        .patch(`/api/reports/${created.body.reportId}`)
+        .set('X-RoadSense-Installation-Id', 'device-user-A')
+        .send({
+          complaint: {
+            subject: 'Pothole near Sector 70 Market',
+            locationNote: 'Sector 70, Mohali',
+          },
+        });
 
-      expect(resA.status).toBe(200);
-      expect(resA.body.reports.length).toBe(1);
-      expect(resA.body.reports[0].ai.damageType).toBe('pothole');
-
-      // 3. User B retrieves history -> receives 0 reports (isolation preserved)
+      // 2. User B on another device sees it in Public Library with zero PII
       const resB = await request(app)
         .get('/api/reports')
         .set('X-RoadSense-Installation-Id', 'device-user-B');
 
       expect(resB.status).toBe(200);
-      expect(resB.body.reports.length).toBe(0);
+      expect(resB.body.reports.length).toBe(1);
+      expect(resB.body.reports[0].ai.damageType).toBe('pothole');
+      expect(resB.body.reports[0].installationId).toBeUndefined();
+      expect(resB.body.reports[0].emailTrace?.reporterEmail).toBeUndefined();
+      expect(resB.body.reports[0].emailTrace?.reporterBcc).toBeUndefined();
+
+      // 3. Area filter matches Sector 70 and excludes unmatched Phase 7 query
+      const areaMatch = await request(app).get('/api/reports?area=Sector+70&status=open');
+      expect(areaMatch.status).toBe(200);
+      expect(areaMatch.body.reports).toHaveLength(1);
+
+      const areaMiss = await request(app).get('/api/reports?area=Phase+7');
+      expect(areaMiss.status).toBe(200);
+      expect(areaMiss.body.reports).toHaveLength(0);
+
+      // 4. Status=resolved returns 0 since report is open
+      const resolvedOnly = await request(app).get('/api/reports?status=resolved');
+      expect(resolvedOnly.status).toBe(200);
+      expect(resolvedOnly.body.reports).toHaveLength(0);
+    });
+
+    it('blocks citizen PATCH to resolved with 403 AUTHORITY_ONLY_CLOSURE', async () => {
+      const createRes = await request(app)
+        .post('/api/reports')
+        .set('X-RoadSense-Installation-Id', 'device-user-1')
+        .send(validPayload);
+
+      const patchRes = await request(app)
+        .patch(`/api/reports/${createRes.body.reportId}`)
+        .set('X-RoadSense-Installation-Id', 'device-user-1')
+        .send({ status: 'resolved' });
+
+      expect(patchRes.status).toBe(403);
+      expect(patchRes.body.error.code).toBe('AUTHORITY_ONLY_CLOSURE');
     });
 
     it('returns 503 DB_UNAVAILABLE if database fails on history retrieval', async () => {

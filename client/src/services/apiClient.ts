@@ -161,10 +161,18 @@ export const apiClient = {
 
   /**
    * GET /api/reports
-   * Retrieve report history for the current installation.
+   * Retrieve Public Pothole Library reports with optional Mohali area and status filters.
    */
-  getReports(): Promise<ReportHistoryResponse> {
-    return request<ReportHistoryResponse>('/reports', {
+  getReports(filters?: { area?: string; status?: string }): Promise<ReportHistoryResponse> {
+    const params = new URLSearchParams();
+    if (filters?.area && filters.area.trim().length > 0) {
+      params.set('area', filters.area.trim());
+    }
+    if (filters?.status && filters.status !== 'all') {
+      params.set('status', filters.status);
+    }
+    const qs = params.toString();
+    return request<ReportHistoryResponse>(`/reports${qs ? `?${qs}` : ''}`, {
       method: 'GET',
     });
   },

@@ -266,21 +266,36 @@ router.post('/:id/submit-email', async (req: Request, res: Response, next: NextF
 
 /**
  * GET /api/reports/:id/email-status
- * Check delivery status and any matched authority response for a report.
+ * Check delivery status and any matched authority response for a report (zero PII).
  */
 router.get('/:id/email-status', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const reportId = req.params['id'];
-    const doc = await ReportModel.findOne({ reportId });
+    const doc = await ReportModel.findOne({ reportId }).select(
+      '-emailTrace.reporterEmail -emailTrace.reporterBcc -installationId'
+    );
     if (!doc) {
       return next(createAppError('Report not found.', 404, 'REPORT_NOT_FOUND'));
     }
+
+    const sanitizedTrace = doc.emailTrace
+      ? {
+          status: doc.emailTrace.status,
+          provider: doc.emailTrace.provider,
+          emailMessageId: doc.emailTrace.emailMessageId,
+          emailThreadId: doc.emailTrace.emailThreadId,
+          recipient: doc.emailTrace.recipient,
+          sendReporterCopy: doc.emailTrace.sendReporterCopy,
+          sentAt: doc.emailTrace.sentAt,
+          authorityResponse: doc.emailTrace.authorityResponse,
+        }
+      : null;
 
     res.status(200).json({
       ok: true,
       reportId: doc.reportId,
       status: doc.status,
-      emailTrace: doc.emailTrace || null,
+      emailTrace: sanitizedTrace,
     });
   } catch (err) {
     next(err);
@@ -291,6 +306,8 @@ interface InboundAttachmentOutcome {
   processed: boolean;
   statusTransitionedTo?: string;
   opticalSummary?: string;
+  distanceMeters?: number;
+  afterImageId?: string;
   rejectedCode?: string;
   rejectedReason?: string;
 }
@@ -298,11 +315,13 @@ interface InboundAttachmentOutcome {
 /**
  * Shared handler for a matched inbound authority reply (used by both /sync-replies and /simulate-reply).
  * - Updates emailTrace with received authority reply metadata.
- * - If an image attachment is present, runs resolutionService validation (SHA-256 anti-fraud,
- *   EXIF GPS / 150m check, full-frame YOLOv8 optical check) and advances ONLY to `resolution_submitted`
- *   (never auto-closing to `resolved`).
- * - Records immutable audit entries with source = 'email_reply' (including anti-fraud rejections).
- * - Forwards response + optional after-repair photo + optical summary to resident email if opted in.
+ * - If an image attachment is present, runs strict 4-gate authority verification
+ *   (`ingestAuthorityEmailResolution`: unique SHA-256, mandatory EXIF GPS, <= 20m proximity,
+ *   full-frame YOLOv8 0 detections). Only transitions directly to `resolved` when all 4 pass.
+ * - On rejection, preserves current open status and records immutable audit entry.
+ * - Forwards response + optional after-repair photo + optical/rejection summary to reporter.
+ * - Upon confirmed `resolved` closure and notification dispatch, purges citizen email PII
+ *   (`reporterEmail`, `reporterBcc`) from MongoDB.
  */
 async function processMatchedAuthorityReply(params: {
   doc: IReportDocument;
@@ -374,23 +393,24 @@ async function processMatchedAuthorityReply(params: {
     } else {
       try {
         const resolutionService = getResolutionService();
-        doc = await resolutionService.submitResolutionEvidence({
+        const gateResult = await resolutionService.ingestAuthorityEmailResolution({
           reportId: doc.reportId,
-          installationId: doc.installationId,
           imageBuffer: incomingAttachment.content,
           fileName: incomingAttachment.filename,
           mimeType: incomingAttachment.contentType,
-          submittedByRole: 'official',
           submittedByEmail: match.sender,
-          source: 'email_reply',
+          source: 'authority_email_verified',
           notes: `After-repair photograph received via authority email reply from ${match.sender}.`,
         });
 
+        doc = gateResult.doc;
         acceptedAttachment = incomingAttachment;
         attachmentOutcome = {
           processed: true,
           statusTransitionedTo: doc.status,
-          opticalSummary: doc.resolution?.opticalInspection?.summary,
+          opticalSummary: gateResult.opticalSummary,
+          distanceMeters: gateResult.distanceMeters,
+          afterImageId: gateResult.afterImageId,
         };
       } catch (err: unknown) {
         const errCode = (err as { code?: string; errorCode?: string })?.code ||
@@ -398,21 +418,11 @@ async function processMatchedAuthorityReply(params: {
           'RESOLUTION_ATTACHMENT_REJECTED';
         const errMsg = (err as Error)?.message || 'Inbound after-repair attachment failed validation.';
 
-        if (!doc.resolutionAuditTrail) {
-          doc.resolutionAuditTrail = [];
+        // Re-sync doc reference if ingestAuthorityEmailResolution logged rejection on separate Mongoose instance
+        const refreshed = await ReportModel.findOne({ reportId: doc.reportId });
+        if (refreshed) {
+          doc = refreshed;
         }
-        doc.resolutionAuditTrail.push({
-          auditId: `AUD-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
-          action: 'RESOLUTION_REJECTED',
-          previousStatus: doc.status,
-          newStatus: doc.status,
-          timestamp: new Date().toISOString(),
-          performedByRole: 'system',
-          performedByEmail: match.sender,
-          source: 'email_reply',
-          notes: `Anti-fraud / validation rejection (${errCode}): ${errMsg}`,
-        });
-        await doc.save();
 
         attachmentOutcome = {
           processed: false,
@@ -437,15 +447,23 @@ async function processMatchedAuthorityReply(params: {
 
     let evidenceSection = '';
     if (attachmentOutcome?.processed && acceptedAttachment) {
+      const distText =
+        attachmentOutcome.distanceMeters !== undefined
+          ? `${attachmentOutcome.distanceMeters}m from original report`
+          : 'verified within 20m';
       evidenceSection =
-        `\n\nAfter-Repair Photo Received:\n` +
-        `After-repair photo received from authority (${acceptedAttachment.filename}).\n` +
-        `${attachmentOutcome.opticalSummary || 'Optical check completed — awaiting human verification before final closure.'}`;
+        `\n\nOfficial Repair Closure Verified (Status: Resolved / Fixed):\n` +
+        `After-repair photo received from authority (${acceptedAttachment.filename}) passed all 4 verification gates:\n` +
+        `- Anti-fraud SHA-256 hash verified distinct from original damage photo\n` +
+        `- Embedded EXIF GPS verified within 20m (${distText})\n` +
+        `- Full-frame YOLOv8 optical check: 0 visible surface cavities\n` +
+        `${attachmentOutcome.opticalSummary || ''}\n` +
+        `Privacy Notice: Your reporter email address has now been purged from the RoadSense report record upon closure.`;
     } else if (attachmentOutcome && attachmentOutcome.rejectedReason) {
       evidenceSection =
         `\n\nAfter-Repair Attachment Rejected (${attachmentOutcome.rejectedCode}):\n` +
         `${attachmentOutcome.rejectedReason}\n` +
-        `Ticket status remains '${doc.status}' (not moved to resolution_submitted or resolved).`;
+        `Ticket status remains '${doc.status}' (NOT marked fixed/resolved).`;
     }
 
     const notificationPayload = {
@@ -480,6 +498,18 @@ async function processMatchedAuthorityReply(params: {
     } catch (forwardErr) {
       console.warn('[RoadSense] Failed to forward authority reply to citizen:', forwardErr);
     }
+  }
+
+  // Purge reporter email PII permanently from MongoDB once closure is verified (`resolved`)
+  if (doc.status === 'resolved' && attachmentOutcome?.processed && doc.emailTrace) {
+    doc.emailTrace.reporterEmail = undefined;
+    doc.emailTrace.reporterBcc = undefined;
+    delete (doc.emailTrace as Record<string, unknown>)['reporterEmail'];
+    delete (doc.emailTrace as Record<string, unknown>)['reporterBcc'];
+    if (typeof (doc as unknown as { markModified?: (path: string) => void }).markModified === 'function') {
+      (doc as unknown as { markModified: (path: string) => void }).markModified('emailTrace');
+    }
+    await doc.save();
   }
 
   return { doc, forwardedToCitizen, attachmentOutcome };

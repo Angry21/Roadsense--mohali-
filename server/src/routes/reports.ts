@@ -1,9 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
-import multer from 'multer';
 import { getPersistenceService } from '../services/reportPersistence.js';
-import { getResolutionService } from '../services/resolutionService.js';
 import { createAppError } from '../middleware/errorHandler.js';
-import { config } from '../config/index.js';
 import type {
   ReportCreateRequest,
   ReportCreateResponse,
@@ -11,38 +8,21 @@ import type {
   ReportDetailResponse,
   ReportPatchRequest,
   ReportPatchResponse,
-  LocationEvidence,
 } from '@roadsense/shared';
 
 const router = Router();
-
-const SUPPORTED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: {
-    fileSize: config.maxImageBytes || 15 * 1024 * 1024,
-    files: 1,
-  },
-  fileFilter: (_req, file, cb) => {
-    if (!SUPPORTED_MIME_TYPES.includes(file.mimetype)) {
-      cb(createAppError('This image could not be read. Unsupported file format.', 400, 'IMG_UNSUPPORTED'));
-      return;
-    }
-    cb(null, true);
-  },
-});
 
 /**
  * /api/reports router
  *
  * Implements:
  * - POST /api/reports: Persist completed report draft with automated duplicate check
- * - GET  /api/reports: Retrieve local report history for current installation
- * - GET  /api/reports/:id: Retrieve single report details
+ * - GET  /api/reports: Public Pothole Library (anonymized across all installations, filterable by area/status)
+ * - GET  /api/reports/:id: Retrieve anonymized report details
  *
  * SECURITY & PRIVACY INVARIANTS:
- * - Local installation isolation via X-RoadSense-Installation-Id header.
+ * - Zero citizen email PII exposed in public library/detail responses.
+ * - Citizen/public closure attempts are blocked with 403 AUTHORITY_ONLY_CLOSURE.
  * - This installation identifier is an MVP convenience feature, NOT an authentication system.
  * - Client cannot override reportId, createdAt, updatedAt, duplicate status, or internal fields.
  * - Unrouted reports are valid and can be saved.
@@ -138,16 +118,18 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
 
 /**
  * GET /api/reports
- * Fetch report history scoped to current installation.
+ * Fetch anonymized Public Pothole Library reports across all areas/devices.
+ * Supports ?area=<search>&status=<open|resolved|all|...>
  */
 router.get('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const requestId =
       (res.locals['requestId'] as string) || req.headers['x-request-id']?.toString() || 'unknown';
-    const installationId = getInstallationId(req);
+    const area = typeof req.query['area'] === 'string' ? req.query['area'].trim() : undefined;
+    const status = typeof req.query['status'] === 'string' ? req.query['status'].trim() : undefined;
 
     const persistenceService = getPersistenceService();
-    const reports = await persistenceService.getHistory(installationId);
+    const reports = await persistenceService.getHistory({ area, status });
 
     const responseBody: ReportHistoryResponse = {
       ok: true,
@@ -216,6 +198,20 @@ router.patch('/:id', async (req: Request, res: Response, next: NextFunction) => 
     const body = req.body as Partial<ReportPatchRequest>;
     if (!body || typeof body !== 'object') {
       return next(createAppError('Request body must be a valid JSON object.', 400, 'BAD_REQUEST'));
+    }
+
+    if (
+      body.status === 'resolved' ||
+      body.status === 'resolution_submitted' ||
+      (body as { resolution?: unknown }).resolution !== undefined
+    ) {
+      return next(
+        createAppError(
+          'Only verified municipal authority email channels can close or resolve reports.',
+          403,
+          'AUTHORITY_ONLY_CLOSURE'
+        )
+      );
     }
 
     const persistenceService = getPersistenceService();
@@ -326,148 +322,30 @@ router.post('/:id/intelligence', async (req: Request, res: Response, next: NextF
 
 /**
  * POST /api/reports/:id/resolution
- * Submit mandatory after-repair photographic evidence to close or request verification.
+ * Blocked for public/citizen callers: only verified municipal authority email replies may resolve reports.
  */
-router.post(
-  '/:id/resolution',
-  upload.single('image'),
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const requestId =
-        (res.locals['requestId'] as string) || req.headers['x-request-id']?.toString() || 'unknown';
-      const reportId = req.params['id'];
-      const installationId = getInstallationId(req);
-
-      if (!reportId || !/^RS-MHL-[A-Za-z0-9-]+$/.test(reportId)) {
-        return next(createAppError('Invalid report ID format.', 400, 'BAD_REQUEST'));
-      }
-
-      let imageBuffer: Buffer | undefined = req.file?.buffer;
-      let fileName = req.file?.originalname || 'after_repair.jpg';
-      let mimeType = req.file?.mimetype || 'image/jpeg';
-
-      // Support JSON base64 if not sent as multipart
-      if (!imageBuffer && req.body?.imageBase64) {
-        try {
-          const rawBase64 = req.body.imageBase64.replace(/^data:image\/\w+;base64,/, '');
-          imageBuffer = Buffer.from(rawBase64, 'base64');
-          fileName = req.body.fileName || 'after_repair.jpg';
-          mimeType = req.body.mimeType || 'image/jpeg';
-        } catch {
-          return next(createAppError('Invalid base64 image data.', 400, 'IMG_INVALID'));
-        }
-      }
-
-      if (!imageBuffer || imageBuffer.length === 0) {
-        return next(
-          createAppError(
-            'Mandatory after-repair photograph is required to submit resolution.',
-            400,
-            'IMG_REQUIRED'
-          )
-        );
-      }
-
-      let location: LocationEvidence | null = null;
-      if (req.body?.latitude && req.body?.longitude) {
-        location = {
-          latitude: Number(req.body.latitude),
-          longitude: Number(req.body.longitude),
-          accuracyMeters: Number(req.body.accuracyMeters) || 0,
-          capturedAt: req.body.capturedAt || new Date().toISOString(),
-          source: req.body.source || 'manual',
-        };
-      } else if (req.body?.location) {
-        try {
-          const parsedLoc = typeof req.body.location === 'string' ? JSON.parse(req.body.location) : req.body.location;
-          if (parsedLoc?.latitude && parsedLoc?.longitude) {
-            location = {
-              latitude: Number(parsedLoc.latitude),
-              longitude: Number(parsedLoc.longitude),
-              accuracyMeters: Number(parsedLoc.accuracyMeters) || 0,
-              capturedAt: parsedLoc.capturedAt || new Date().toISOString(),
-              source: parsedLoc.source || 'manual',
-            };
-          }
-        } catch {
-          // ignore location parse error
-        }
-      }
-
-      const resolutionService = getResolutionService();
-      const updatedDoc = await resolutionService.submitResolutionEvidence({
-        reportId,
-        installationId,
-        imageBuffer,
-        fileName,
-        mimeType,
-        location,
-        submittedByRole: req.body?.submittedByRole || 'citizen',
-        submittedByEmail: req.body?.submittedByEmail,
-        notes: req.body?.notes || '',
-      });
-
-      res.status(200).json({
-        ok: true,
-        reportId: updatedDoc.reportId,
-        status: updatedDoc.status,
-        resolution: updatedDoc.resolution,
-        resolutionAuditTrail: updatedDoc.resolutionAuditTrail,
-        requestId,
-      });
-      return;
-    } catch (err: unknown) {
-      next(err);
-      return;
-    }
-  }
-);
+router.post('/:id/resolution', (_req: Request, _res: Response, next: NextFunction) => {
+  next(
+    createAppError(
+      'Only verified municipal authority email channels can submit repair closure evidence.',
+      403,
+      'AUTHORITY_ONLY_CLOSURE'
+    )
+  );
+});
 
 /**
  * POST /api/reports/:id/verify-resolution
- * Human verification step to approve or reject after-repair closure.
+ * Blocked for public/citizen callers: only verified municipal authority email replies may verify or close repairs.
  */
-router.post('/:id/verify-resolution', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const requestId =
-      (res.locals['requestId'] as string) || req.headers['x-request-id']?.toString() || 'unknown';
-    const reportId = req.params['id'];
-    const installationId = getInstallationId(req);
-
-    if (!reportId || !/^RS-MHL-[A-Za-z0-9-]+$/.test(reportId)) {
-      return next(createAppError('Invalid report ID format.', 400, 'BAD_REQUEST'));
-    }
-
-    const { action, verifiedBy, performedByRole = 'official', verificationNotes, rejectionReason } = req.body || {};
-
-    if (!action || (action !== 'verify' && action !== 'reject')) {
-      return next(createAppError("Action must be either 'verify' or 'reject'.", 400, 'BAD_REQUEST'));
-    }
-
-    const resolutionService = getResolutionService();
-    const updatedDoc = await resolutionService.verifyResolution({
-      reportId,
-      installationId,
-      action,
-      verifiedBy: verifiedBy || 'Civic Reviewer',
-      performedByRole,
-      verificationNotes,
-      rejectionReason,
-    });
-
-    res.status(200).json({
-      ok: true,
-      reportId: updatedDoc.reportId,
-      status: updatedDoc.status,
-      resolution: updatedDoc.resolution,
-      resolutionAuditTrail: updatedDoc.resolutionAuditTrail,
-      requestId,
-    });
-    return;
-  } catch (err: unknown) {
-    next(err);
-    return;
-  }
+router.post('/:id/verify-resolution', (_req: Request, _res: Response, next: NextFunction) => {
+  next(
+    createAppError(
+      'Only verified municipal authority email channels can verify or close repairs.',
+      403,
+      'AUTHORITY_ONLY_CLOSURE'
+    )
+  );
 });
 
 export { router as reportsRouter };

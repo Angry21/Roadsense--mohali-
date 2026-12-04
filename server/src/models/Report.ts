@@ -398,6 +398,7 @@ const reportSchema = new Schema<IReportDocument>(
     resolution: {
       resolutionId: { type: String },
       afterPhoto: {
+        imageId: { type: String },
         fileName: { type: String },
         mimeType: { type: String },
         sizeBytes: { type: Number },
@@ -420,6 +421,7 @@ const reportSchema = new Schema<IReportDocument>(
         default: 'citizen',
       },
       submittedByEmail: { type: String },
+      source: { type: String },
       notes: { type: String },
       submittedAt: { type: String },
       opticalInspection: {

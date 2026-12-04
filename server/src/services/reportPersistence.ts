@@ -45,6 +45,11 @@ export function generateReportId(): string {
   return `RS-MHL-${dateStr}-${randPart}`;
 }
 
+export interface PublicLibraryFilters {
+  area?: string;
+  status?: string;
+}
+
 export interface PersistenceService {
   createReport(
     payload: ReportCreateRequest,
@@ -56,7 +61,7 @@ export interface PersistenceService {
     complaint?: ComplaintDraft;
   }>;
 
-  getHistory(installationId: string): Promise<ReportHistoryItem[]>;
+  getHistory(filtersOrInstallationId?: PublicLibraryFilters | string): Promise<ReportHistoryItem[]>;
 
   getReportById(
     reportId: string,
@@ -240,7 +245,7 @@ export class MongoPersistenceService implements PersistenceService {
     }
   }
 
-  async getHistory(installationId: string): Promise<ReportHistoryItem[]> {
+  async getHistory(filtersOrInstallationId?: PublicLibraryFilters | string): Promise<ReportHistoryItem[]> {
     if (!isDBConnected()) {
       throw new DatabaseError(
         'DB_UNAVAILABLE',
@@ -249,7 +254,39 @@ export class MongoPersistenceService implements PersistenceService {
     }
 
     try {
-      const docs = await ReportModel.find({ installationId })
+      const filters: PublicLibraryFilters =
+        typeof filtersOrInstallationId === 'object' && filtersOrInstallationId !== null
+          ? filtersOrInstallationId
+          : {};
+
+      const query: Record<string, unknown> = {};
+
+      if (filters.status && filters.status !== 'all') {
+        if (filters.status === 'open') {
+          query.status = { $nin: ['resolved', 'cancelled', 'failed'] };
+        } else if (filters.status === 'resolved') {
+          query.status = 'resolved';
+        } else {
+          query.status = filters.status;
+        }
+      }
+
+      if (filters.area && filters.area.trim().length > 0) {
+        const escaped = filters.area.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const regex = new RegExp(escaped, 'i');
+        query.$or = [
+          { 'complaint.locationNote': regex },
+          { 'civicIntelligence.roadContext.roadName': regex },
+          { 'civicIntelligence.roadContext.sectorOrArea': regex },
+          { 'complaint.subject': regex },
+          { 'complaint.body': regex },
+          { 'routing.authorityName': regex },
+          { reportId: regex },
+        ];
+      }
+
+      const docs = await ReportModel.find(query)
+        .select('-emailTrace.reporterEmail -emailTrace.reporterBcc -installationId')
         .sort({ createdAt: -1 })
         .limit(100)
         .lean()
@@ -265,6 +302,13 @@ export class MongoPersistenceService implements PersistenceService {
             source: doc.locationSource || 'none',
           };
         }
+
+        const roadName = (doc as any).civicIntelligence?.roadContext?.roadName || undefined;
+        const areaLabel =
+          (doc as any).civicIntelligence?.roadContext?.sectorOrArea ||
+          doc.complaint?.locationNote ||
+          roadName ||
+          undefined;
 
         return {
           reportId: doc.reportId,
@@ -289,6 +333,8 @@ export class MongoPersistenceService implements PersistenceService {
           },
           routingStatus: doc.routing.status,
           suggestedAuthorityName: doc.routing.authorityName,
+          areaLabel,
+          roadName,
           duplicate: doc.duplicate,
           status: doc.status,
           complaint: doc.complaint
@@ -319,7 +365,6 @@ export class MongoPersistenceService implements PersistenceService {
                 emailMessageId: doc.emailTrace.emailMessageId,
                 emailThreadId: doc.emailTrace.emailThreadId,
                 recipient: doc.emailTrace.recipient,
-                reporterEmail: doc.emailTrace.reporterEmail,
                 sendReporterCopy: doc.emailTrace.sendReporterCopy,
                 sentAt: doc.emailTrace.sentAt?.toISOString(),
                 provider: doc.emailTrace.provider,
@@ -365,7 +410,10 @@ export class MongoPersistenceService implements PersistenceService {
         query.installationId = installationId;
       }
 
-      const doc = await ReportModel.findOne(query).lean().exec();
+      const doc = await ReportModel.findOne(query)
+        .select('-emailTrace.reporterEmail -emailTrace.reporterBcc -installationId')
+        .lean()
+        .exec();
       if (!doc) return null;
 
       let locationEvidence = null;
@@ -461,7 +509,6 @@ export class MongoPersistenceService implements PersistenceService {
               emailMessageId: doc.emailTrace.emailMessageId,
               emailThreadId: doc.emailTrace.emailThreadId,
               recipient: doc.emailTrace.recipient,
-              reporterEmail: doc.emailTrace.reporterEmail,
               sendReporterCopy: doc.emailTrace.sendReporterCopy,
               sentAt: doc.emailTrace.sentAt?.toISOString(),
               provider: doc.emailTrace.provider,
@@ -520,6 +567,18 @@ export class MongoPersistenceService implements PersistenceService {
         throw createAppError('Report not found or not accessible.', 404, 'REPORT_NOT_FOUND');
       }
 
+      if (
+        patch.status === 'resolved' ||
+        patch.status === 'resolution_submitted' ||
+        patch.resolution !== undefined
+      ) {
+        throw createAppError(
+          'Only verified municipal authority email channels can close or resolve reports.',
+          403,
+          'AUTHORITY_ONLY_CLOSURE'
+        );
+      }
+
       // 1. Status Transition Validation
       if (patch.status && patch.status !== doc.status) {
         if (!canTransition(doc.status, patch.status)) {
@@ -528,24 +587,6 @@ export class MongoPersistenceService implements PersistenceService {
             400,
             'BAD_REQUEST'
           );
-        }
-
-        // Anti-manipulation safeguard: Accountable complaint closure
-        if (patch.status === 'resolved') {
-          if (!doc.resolution || !doc.resolution.afterPhoto || !doc.resolution.afterPhoto.fileName) {
-            throw createAppError(
-              'Cannot mark complaint as resolved: mandatory after-repair photographic evidence is required.',
-              400,
-              'RESOLUTION_EVIDENCE_REQUIRED'
-            );
-          }
-          if (doc.resolution.verificationStatus !== 'verified') {
-            throw createAppError(
-              'Cannot mark complaint as resolved: after-repair resolution evidence must be reviewed and verified first.',
-              400,
-              'RESOLUTION_NOT_VERIFIED'
-            );
-          }
         }
 
         const prevStatus = doc.status;
@@ -564,14 +605,6 @@ export class MongoPersistenceService implements PersistenceService {
           performedByRole: 'system',
           notes: `Status transitioned from ${prevStatus} to ${patch.status}`,
         });
-      }
-
-      // 1b. Resolution update allowlist
-      if (patch.resolution) {
-        doc.resolution = {
-          ...(doc.resolution || {}),
-          ...patch.resolution,
-        } as any;
       }
 
       // 2. Complaint update allowlist

@@ -1,26 +1,28 @@
 /**
- * HistoryPage (My Reports) – Redesigned as a modern civic dashboard.
+ * HistoryPage (Public Pothole Library) – Anonymized public road damage & repair tracker for Mohali.
  *
- * Displays locally persisted reports associated with the current installation.
- *
- * CRITICAL PRIVACY & TERMINOLOGY INVARIANTS:
- * - Scoped strictly to X-RoadSense-Installation-Id; no public feed or public map.
- * - This local installation ID is a convenience feature, NOT an authentication system.
- * - Duplicate warning is explicitly labeled "Possible duplicate", NEVER "Confirmed duplicate".
+ * PRIVACY & ACCOUNTABILITY INVARIANTS:
+ * - 100% Anonymous Public Feed: Never displays reporter emails or device installation IDs.
+ * - Citizen/public users CANNOT close or mark a pothole fixed from the UI.
+ * - Reports transition to `resolved` ONLY after an official municipal authority email reply passes
+ *   all 4 server-side gates (unique SHA-256, mandatory EXIF GPS <= 20m, 0 YOLOv8 cavities).
+ * - Before & After repair photographs render side-by-side for verified resolved reports.
+ * - Duplicate warnings are explicitly labeled "Possible duplicate", NEVER "Confirmed duplicate".
  * - Route information is labeled "Suggested complaint channel", NEVER "Road owner".
- *
- * SECTION 4 ACCOUNTABLE COMPLAINT CLOSURE CONTROLS:
- * - Mandatory after-repair photograph before marking complaint resolved.
- * - Server anti-manipulation checks (identical photo rejection & proximity check).
- * - Honest demarcation: AI detection of cavities + required human verification.
- * - Live demonstration controls: Submit Resolution Evidence, Verify Closure, and Test Guardrail.
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { FormEvent, useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { apiClient, ApiClientError } from '../services/apiClient';
 import { StatusBadge } from '../components/common/StatusBadge';
 import type { ReportHistoryItem } from '@roadsense/shared';
+
+const MOHALI_AREA_CHIPS = [
+  { label: 'All Areas', value: '' },
+  { label: 'Sector 70', value: 'Sector 70' },
+  { label: 'Phase 7', value: 'Phase 7' },
+  { label: 'Airport Road PR-7', value: 'Airport Road' },
+] as const;
 
 export function HistoryPage() {
   const [reports, setReports] = useState<ReportHistoryItem[]>([]);
@@ -29,33 +31,19 @@ export function HistoryPage() {
   const [expandedReportId, setExpandedReportId] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
 
-  // ─── Accountable Closure State ──────────────────────────────────────────────
-  const [closureModalReportId, setClosureModalReportId] = useState<string | null>(null);
-  const [closureFile, setClosureFile] = useState<File | null>(null);
-  const [closureNotes, setClosureNotes] = useState('');
-  const [closureRole, setClosureRole] = useState<'official' | 'citizen' | 'inspector'>('official');
-  const [closureEmail, setClosureEmail] = useState('');
-  const [closureError, setClosureError] = useState<string | null>(null);
+  // ─── Public Library Filters ──────────────────────────────────────────────────
+  const [areaInput, setAreaInput] = useState('');
+  const [appliedArea, setAppliedArea] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'resolved'>('all');
 
-  // ─── Verification Review Modal State ───────────────────────────────────────
-  const [verifyModalReportId, setVerifyModalReportId] = useState<string | null>(null);
-  const [verifyAction, setVerifyAction] = useState<'verify' | 'reject'>('verify');
-  const [verifyBy, setVerifyBy] = useState('Executive Engineer SAS Nagar');
-  const [verifyNotes, setVerifyNotes] = useState('');
-  const [verifyError, setVerifyError] = useState<string | null>(null);
-
-  // ─── Guardrail Feedback Banner State ────────────────────────────────────────
-  const [guardrailFeedback, setGuardrailFeedback] = useState<{
-    reportId: string;
-    message: string;
-    isError: boolean;
-  } | null>(null);
-
-  const fetchReports = useCallback(async () => {
+  const fetchReports = useCallback(async (areaValue = appliedArea, statusValue = statusFilter) => {
     setIsLoading(true);
     setErrorMessage(null);
     try {
-      const res = await apiClient.getReports();
+      const res = await apiClient.getReports({
+        area: areaValue || undefined,
+        status: statusValue,
+      });
       setReports(res.reports);
       setIsLoading(false);
     } catch (err: unknown) {
@@ -63,111 +51,36 @@ export function HistoryPage() {
       if (err instanceof ApiClientError) {
         setErrorMessage(err.message);
       } else {
-        setErrorMessage((err as Error)?.message || 'Failed to load report history.');
+        setErrorMessage((err as Error)?.message || 'Failed to load Public Pothole Library.');
       }
     }
-  }, []);
+  }, [appliedArea, statusFilter]);
 
-  const handleSimulateReply = async (reportId: string, formatId?: string) => {
-    setActionLoading(reportId);
-    try {
-      await apiClient.simulateReply(reportId, undefined, undefined, formatId);
-      await fetchReports();
-    } catch (err) {
-      console.error('Failed to simulate reply:', err);
-    } finally {
-      setActionLoading(null);
-    }
+  useEffect(() => {
+    void fetchReports(appliedArea, statusFilter);
+  }, [fetchReports, appliedArea, statusFilter]);
+
+  const handleAreaSearchSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    setAppliedArea(areaInput.trim());
+  };
+
+  const handleAreaChipClick = (areaVal: string) => {
+    setAreaInput(areaVal);
+    setAppliedArea(areaVal);
   };
 
   const handleSyncReplies = async () => {
     setActionLoading('sync');
     try {
       await apiClient.syncReplies();
-      await fetchReports();
+      await fetchReports(appliedArea, statusFilter);
     } catch (err) {
       console.error('Failed to sync replies:', err);
     } finally {
       setActionLoading(null);
     }
   };
-
-  // Guardrail Test: Intentionally attempt direct patch to resolved without after-photo
-  const handleTestGuardrail = async (reportId: string) => {
-    setActionLoading(`guardrail-${reportId}`);
-    setGuardrailFeedback(null);
-    try {
-      await apiClient.patchReport(reportId, { status: 'resolved' as any });
-      setGuardrailFeedback({
-        reportId,
-        message: 'Unexpected: Server permitted transition to resolved without verified evidence!',
-        isError: true,
-      });
-      await fetchReports();
-    } catch (err: unknown) {
-      const msg = (err as Error)?.message || 'Transition blocked by server anti-manipulation rules.';
-      setGuardrailFeedback({
-        reportId,
-        message: `🛡 Anti-Manipulation Guardrail Active: ${msg}`,
-        isError: false,
-      });
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  const handleSubmitClosure = async (reportId: string) => {
-    if (!closureFile) {
-      setClosureError('Please select a valid after-repair photograph.');
-      return;
-    }
-    setActionLoading(`submit-closure-${reportId}`);
-    setClosureError(null);
-    try {
-      await apiClient.submitResolution(
-        reportId,
-        closureFile,
-        closureNotes,
-        undefined,
-        closureRole,
-        closureEmail || undefined
-      );
-      setClosureModalReportId(null);
-      setClosureFile(null);
-      setClosureNotes('');
-      setClosureEmail('');
-      await fetchReports();
-    } catch (err: unknown) {
-      setClosureError((err as Error)?.message || 'Failed to submit resolution evidence.');
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  const handleVerifyResolution = async (reportId: string) => {
-    setActionLoading(`verify-${reportId}`);
-    setVerifyError(null);
-    try {
-      await apiClient.verifyResolution(reportId, {
-        action: verifyAction,
-        verifiedBy: verifyBy.trim() || (verifyAction === 'verify' ? 'Executive Engineer SAS Nagar' : 'Citizen Auditor'),
-        performedByRole: 'official',
-        verificationNotes: verifyAction === 'verify' ? (verifyNotes.trim() || 'Physical patch confirmed smooth and flush with road surface.') : undefined,
-        rejectionReason: verifyAction === 'reject' ? (verifyNotes.trim() || 'Repairs incomplete: uneven surface or loose gravel.') : undefined,
-      });
-      setVerifyModalReportId(null);
-      setVerifyNotes('');
-      await fetchReports();
-    } catch (err: unknown) {
-      setVerifyError((err as Error)?.message || 'Failed to execute verification review.');
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  useEffect(() => {
-    void fetchReports();
-  }, [fetchReports]);
 
   const toggleExpand = (id: string) => {
     setExpandedReportId((prev) => (prev === id ? null : id));
@@ -176,11 +89,13 @@ export function HistoryPage() {
   return (
     <div className="space-y-6 max-w-3xl mx-auto">
       {/* Page Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">My reports</h1>
+          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+            Public Pothole Library
+          </h1>
           <p className="text-sm text-slate-600 mt-0.5">
-            Local reports saved on this device installation
+            Verified road damage reports &amp; repairs across Mohali (100% anonymous, zero citizen PII)
           </p>
         </div>
         <Link
@@ -193,6 +108,96 @@ export function HistoryPage() {
         </Link>
       </div>
 
+      {/* Authority-Only Verification Notice */}
+      <div className="bg-blue-50/70 border border-blue-200 rounded-2xl px-4 py-3 text-xs text-blue-950 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span aria-hidden="true">🛡</span>
+          <span>
+            <strong>Authority-Only Verification:</strong> Public users cannot mark potholes fixed. Reports close strictly via authority email replies passing SHA-256, EXIF GPS (≤ 20m), and 0-cavity YOLOv8 inspection.
+          </span>
+        </div>
+      </div>
+
+      {/* Search & Filter Controls */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs space-y-3">
+        <form onSubmit={handleAreaSearchSubmit} className="flex flex-col sm:flex-row gap-2">
+          <input
+            type="search"
+            value={areaInput}
+            onChange={(e) => setAreaInput(e.target.value)}
+            placeholder="Filter by Mohali area, sector, road, or report ID (e.g. Sector 70, Phase 7, Airport Road)"
+            aria-label="Filter reports by Mohali area"
+            className="flex-1 border border-slate-300 rounded-xl px-3.5 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600"
+          />
+          <div className="flex items-center gap-2">
+            <button
+              type="submit"
+              className="bg-slate-900 hover:bg-slate-800 text-white font-semibold px-4 py-2 rounded-xl text-xs transition-colors"
+            >
+              Filter Area
+            </button>
+            {(appliedArea || areaInput || statusFilter !== 'all') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAreaInput('');
+                  setAppliedArea('');
+                  setStatusFilter('all');
+                }}
+                className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold px-3 py-2 rounded-xl text-xs transition-colors"
+              >
+                Reset
+              </button>
+            )}
+          </div>
+        </form>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
+          {/* Quick Area Filter Chips */}
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Quick Mohali area filters">
+            {MOHALI_AREA_CHIPS.map((chip) => {
+              const active = appliedArea.toLowerCase() === chip.value.toLowerCase();
+              return (
+                <button
+                  key={chip.label}
+                  type="button"
+                  onClick={() => handleAreaChipClick(chip.value)}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                    active
+                      ? 'bg-blue-600 text-white border-blue-600'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Open vs Fixed Status Filter */}
+          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl" role="group" aria-label="Filter by status">
+            {([
+              { id: 'all', label: 'All' },
+              { id: 'open', label: 'Open' },
+              { id: 'resolved', label: 'Fixed / Resolved' },
+            ] as const).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setStatusFilter(tab.id)}
+                className={`px-3 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                  statusFilter === tab.id
+                    ? 'bg-white text-slate-900 shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
       {/* Loading state */}
       {isLoading && (
         <div
@@ -201,7 +206,7 @@ export function HistoryPage() {
           className="bg-white border border-slate-200 rounded-2xl p-12 text-center space-y-3 shadow-xs"
         >
           <div className="w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-sm text-slate-600 font-semibold">Loading your report history…</p>
+          <p className="text-sm text-slate-600 font-semibold">Loading Public Pothole Library…</p>
         </div>
       )}
 
@@ -213,13 +218,13 @@ export function HistoryPage() {
               ⚠
             </span>
             <div>
-              <p className="font-bold">Unable to load report history</p>
+              <p className="font-bold">Unable to load Public Pothole Library</p>
               <p className="mt-0.5 text-xs text-red-800">{errorMessage}</p>
             </div>
           </div>
           <button
             type="button"
-            onClick={fetchReports}
+            onClick={() => void fetchReports(appliedArea, statusFilter)}
             className="bg-red-600 hover:bg-red-700 text-white font-semibold px-4 py-2 rounded-xl text-xs"
           >
             Retry
@@ -236,7 +241,9 @@ export function HistoryPage() {
           <div className="space-y-1">
             <h2 className="text-lg font-bold text-slate-900">No reports found</h2>
             <p className="text-xs sm:text-sm text-slate-500 max-w-sm mx-auto">
-              You haven't saved any road damage reports from this device yet.
+              {appliedArea || statusFilter !== 'all'
+                ? 'No public road damage reports match your current Mohali area or status filter.'
+                : 'No public road damage reports have been submitted to Mohali RoadSense yet.'}
             </p>
           </div>
           <Link
@@ -259,7 +266,8 @@ export function HistoryPage() {
             });
 
             const hasResolution = Boolean(report.resolution);
-            const canSubmitResolution = ['submitted_by_user', 'reference_recorded', 'acknowledged', 'in_progress', 'rejected_closure'].includes(report.status);
+            const areaDisplay =
+              report.areaLabel || report.roadName || report.complaint?.locationNote;
 
             return (
               <div
@@ -269,10 +277,19 @@ export function HistoryPage() {
                 {/* Header row */}
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                   <div>
-                    <span className="font-mono text-sm font-bold text-slate-900 block">
-                      {report.reportId}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-sm font-bold text-slate-900">
+                        {report.reportId}
+                      </span>
+                      {areaDisplay && (
+                        <span className="text-[11px] bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full font-semibold border border-slate-200">
+                          📍 {areaDisplay}
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-xs text-slate-400 block mt-0.5">
+                      {createdDateFormatted}
                     </span>
-                    <span className="text-xs text-slate-400">{createdDateFormatted}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     {report.submission?.referenceId && (
@@ -286,32 +303,6 @@ export function HistoryPage() {
                     <StatusBadge status={report.status} />
                   </div>
                 </div>
-
-                {/* Guardrail Live Feedback Banner */}
-                {guardrailFeedback && guardrailFeedback.reportId === report.reportId && (
-                  <div
-                    className={`rounded-xl p-3 text-xs flex items-start justify-between gap-2 border ${
-                      guardrailFeedback.isError
-                        ? 'bg-red-50 text-red-900 border-red-200'
-                        : 'bg-emerald-50 text-emerald-900 border-emerald-200'
-                    }`}
-                  >
-                    <div>
-                      <p className="font-bold">{guardrailFeedback.message}</p>
-                      <p className="text-[11px] text-slate-600 mt-0.5">
-                        RoadSense strictly rejects status updates to &quot;resolved&quot; without distinct after-repair photographic proof and verification.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setGuardrailFeedback(null)}
-                      className="text-slate-400 hover:text-slate-700 text-sm font-bold leading-none"
-                      aria-label="Dismiss message"
-                    >
-                      ×
-                    </button>
-                  </div>
-                )}
 
                 {/* Duplicate alert banner */}
                 {report.duplicate?.isPossibleDuplicate && (
@@ -364,6 +355,145 @@ export function HistoryPage() {
                   </div>
                 )}
 
+                {/* Photographic Evidence: Side-by-Side Before & After for Resolved Reports, or Before Photo */}
+                {(hasResolution && report.resolution) ? (
+                  <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-4 text-xs space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200/60 pb-2.5">
+                      <div className="flex items-center gap-2">
+                        <span className="text-base" aria-hidden="true">🛠</span>
+                        <div>
+                          <span className="font-bold text-slate-900 text-xs block">
+                            Verified Before &amp; After Repair Proof
+                          </span>
+                          <span className="font-mono text-[10px] text-slate-500">
+                            {report.resolution.resolutionId} • Authority Email Verified
+                          </span>
+                        </div>
+                      </div>
+
+                      <div>
+                        {report.resolution.verificationStatus === 'verified' ? (
+                          <span className="inline-flex items-center gap-1 font-bold text-xs bg-emerald-100 text-emerald-900 px-2.5 py-0.5 rounded-full border border-emerald-300">
+                            <span>✓</span> Fixed / Verified Resolved
+                          </span>
+                        ) : report.resolution.verificationStatus === 'rejected' ? (
+                          <span className="inline-flex items-center gap-1 font-bold text-xs bg-rose-100 text-rose-900 px-2.5 py-0.5 rounded-full border border-rose-300">
+                            <span>✕</span> Closure Rejected (Repairs Incomplete)
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 font-bold text-xs bg-amber-100 text-amber-900 px-2.5 py-0.5 rounded-full border border-amber-300">
+                            <span>⏳</span> Verification Review Pending
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Side-by-side Before & After Photos */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white p-3 rounded-lg border border-emerald-200/50">
+                      <div className="space-y-1.5">
+                        <span className="text-[10px] font-bold uppercase text-slate-500 block">
+                          Before Repair (Citizen Damage Report)
+                        </span>
+                        {report.imageId ? (
+                          <img
+                            src={`/api/images/${report.imageId}`}
+                            alt={`Before repair road damage for ${report.reportId}`}
+                            className="w-full h-40 object-cover rounded-lg border border-slate-200 bg-slate-100"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <div className="h-24 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center text-[11px] text-slate-500 px-2 text-center">
+                            Original damage photo archived
+                          </div>
+                        )}
+                        <p className="text-[10px] text-slate-500 capitalize">
+                          Detected: {report.ai.damageType ? report.ai.damageType.replace(/_/g, ' ') : 'Pothole'}
+                        </p>
+                      </div>
+
+                      <div className="space-y-1.5 border-t sm:border-t-0 sm:border-l border-slate-100 pt-2 sm:pt-0 sm:pl-3">
+                        <span className="text-[10px] font-bold uppercase text-emerald-700 block">
+                          After Repair (Verified Authority Photo)
+                        </span>
+                        {report.resolution.afterPhoto.imageId ? (
+                          <img
+                            src={`/api/images/${report.resolution.afterPhoto.imageId}`}
+                            alt={`Verified after repair photo for ${report.reportId}`}
+                            className="w-full h-40 object-cover rounded-lg border border-emerald-200 bg-slate-100"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <div className="h-24 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-[11px] text-emerald-800 px-2 text-center">
+                            {report.resolution.afterPhoto.fileName}
+                          </div>
+                        )}
+                        <p className="font-medium text-slate-900 text-[11px] truncate">
+                          {report.resolution.afterPhoto.fileName}
+                        </p>
+                        {report.resolution.afterPhoto.sha256 && (
+                          <p className="font-mono text-[9px] text-slate-500 truncate" title={report.resolution.afterPhoto.sha256}>
+                            SHA-256: {report.resolution.afterPhoto.sha256.slice(0, 16)}…
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Distance & Optical Defect Analysis */}
+                    <div className="space-y-1.5 text-[11px] text-slate-700 bg-white/70 p-2.5 rounded-lg border border-emerald-100">
+                      {report.resolution.location?.distanceFromOriginalMeters !== undefined && (
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-semibold text-slate-900">EXIF GPS Proximity Gate:</span>
+                          <span
+                            className={
+                              report.resolution.location.distanceFromOriginalMeters > 20
+                                ? 'text-rose-700 font-bold'
+                                : 'text-emerald-800 font-bold'
+                            }
+                          >
+                            {report.resolution.location.distanceFromOriginalMeters.toFixed(1)}m from original report (≤ 20m verified)
+                          </span>
+                        </div>
+                      )}
+
+                      {report.resolution.opticalInspection && (
+                        <div>
+                          <span className="font-semibold text-slate-900 block">YOLOv8 Post-Repair Check:</span>
+                          <p className="mt-0.5 text-slate-600 leading-relaxed">
+                            {report.resolution.opticalInspection.summary}
+                          </p>
+                        </div>
+                      )}
+
+                      {report.resolution.notes && (
+                        <div>
+                          <span className="font-semibold text-slate-900">Repair Notes:</span>{' '}
+                          <span>{report.resolution.notes}</span>
+                        </div>
+                      )}
+
+                      {report.resolution.verificationStatus === 'verified' && (
+                        <div className="mt-1 pt-1.5 border-t border-emerald-200/50 text-emerald-950">
+                          <span className="font-bold">Verified By:</span> {report.resolution.verifiedBy} •{' '}
+                          <span>{report.resolution.verificationNotes}</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : report.imageId ? (
+                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center gap-3">
+                    <img
+                      src={`/api/images/${report.imageId}`}
+                      alt={`Reported road damage photo for ${report.reportId}`}
+                      className="w-24 h-18 object-cover rounded-lg border border-slate-200 shrink-0 bg-slate-100"
+                      loading="lazy"
+                    />
+                    <div className="text-xs text-slate-600 space-y-0.5">
+                      <span className="font-bold text-slate-900 block">Before-Repair Damage Photo</span>
+                      <span>Awaiting verified municipal repair &amp; after-repair photo via authority email.</span>
+                    </div>
+                  </div>
+                ) : null}
+
                 {/* Email dispatch & authority response badge */}
                 {report.emailTrace && (
                   <div className="flex flex-wrap items-center gap-2 pt-0.5">
@@ -388,186 +518,6 @@ export function HistoryPage() {
                         <span>Email delivery failed</span>
                       </span>
                     ) : null}
-                  </div>
-                )}
-
-                {/* ─── SECTION 4: ACCOUNTABLE COMPLAINT CLOSURE EVIDENCE CARD ─── */}
-                {hasResolution && report.resolution && (
-                  <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-4 text-xs space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200/60 pb-2.5">
-                      <div className="flex items-center gap-2">
-                        <span className="text-base" aria-hidden="true">🛠</span>
-                        <div>
-                          <span className="font-bold text-slate-900 text-xs block">
-                            Accountable Closure Evidence Attached
-                          </span>
-                          <span className="font-mono text-[10px] text-slate-500">
-                            {report.resolution.resolutionId} • {report.resolution.submittedByRole.toUpperCase()}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div>
-                        {report.resolution.verificationStatus === 'verified' ? (
-                          <span className="inline-flex items-center gap-1 font-bold text-xs bg-emerald-100 text-emerald-900 px-2.5 py-0.5 rounded-full border border-emerald-300">
-                            <span>✓</span> Closure Verified &amp; Resolved
-                          </span>
-                        ) : report.resolution.verificationStatus === 'rejected' ? (
-                          <span className="inline-flex items-center gap-1 font-bold text-xs bg-rose-100 text-rose-900 px-2.5 py-0.5 rounded-full border border-rose-300">
-                            <span>✕</span> Closure Rejected (Repairs Incomplete)
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 font-bold text-xs bg-amber-100 text-amber-900 px-2.5 py-0.5 rounded-full border border-amber-300">
-                            <span>⏳</span> Verification Review Pending
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Before & After Photo Integrity Comparison */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white p-3 rounded-lg border border-emerald-200/50">
-                      <div className="space-y-1">
-                        <span className="text-[10px] font-bold uppercase text-slate-500 block">
-                          Before-Repair Evidence (Damage)
-                        </span>
-                        <p className="font-medium text-slate-900 text-[11px] truncate">
-                          {report.ai.damageType ? report.ai.damageType.replace(/_/g, ' ') : 'Pothole'}
-                        </p>
-                        <p className="text-[10px] text-slate-500">
-                          Original Photo Preserved in Archival Storage
-                        </p>
-                      </div>
-
-                      <div className="space-y-1 border-t sm:border-t-0 sm:border-l border-slate-100 pt-2 sm:pt-0 sm:pl-3">
-                        <span className="text-[10px] font-bold uppercase text-slate-500 block">
-                          After-Repair Evidence (Photographic Proof)
-                        </span>
-                        <p className="font-medium text-slate-900 text-[11px] truncate">
-                          {report.resolution.afterPhoto.fileName}
-                        </p>
-                        {report.resolution.afterPhoto.sha256 && (
-                          <p className="font-mono text-[9px] text-slate-500 truncate" title={report.resolution.afterPhoto.sha256}>
-                            SHA-256: {report.resolution.afterPhoto.sha256.slice(0, 16)}…
-                          </p>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Distance & Optical Defect Analysis */}
-                    <div className="space-y-1.5 text-[11px] text-slate-700 bg-white/70 p-2.5 rounded-lg border border-emerald-100">
-                      {report.resolution.location?.distanceFromOriginalMeters !== undefined && (
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-semibold text-slate-900">GPS Proximity Check:</span>
-                          <span className={report.resolution.location.distanceFromOriginalMeters > 150 ? 'text-amber-700 font-bold' : 'text-emerald-800 font-medium'}>
-                            {report.resolution.location.distanceFromOriginalMeters.toFixed(1)}m from original reported incident
-                          </span>
-                        </div>
-                      )}
-
-                      {report.resolution.opticalInspection && (
-                        <div>
-                          <span className="font-semibold text-slate-900 block">AI Optical Defect Check:</span>
-                          <p className="mt-0.5 text-slate-600 leading-relaxed">
-                            {report.resolution.opticalInspection.summary}
-                          </p>
-                          <p className="text-[10px] text-slate-500 italic mt-0.5">
-                            * Honest Demarcation: AI vision checks for residual surface cavities but does NOT certify physical asphalt compaction. Official human verification is mandatory.
-                          </p>
-                        </div>
-                      )}
-
-                      {report.resolution.notes && (
-                        <div>
-                          <span className="font-semibold text-slate-900">Repair Notes:</span>{' '}
-                          <span>{report.resolution.notes}</span>
-                        </div>
-                      )}
-
-                      {/* Verified or Rejected Details */}
-                      {report.resolution.verificationStatus === 'verified' && (
-                        <div className="mt-1 pt-1.5 border-t border-emerald-200/50 text-emerald-950">
-                          <span className="font-bold">Verified By:</span> {report.resolution.verifiedBy} •{' '}
-                          <span>{report.resolution.verificationNotes || 'Approved closure after physical/visual verification.'}</span>
-                        </div>
-                      )}
-                      {report.resolution.verificationStatus === 'rejected' && (
-                        <div className="mt-1 pt-1.5 border-t border-rose-200 text-rose-950">
-                          <span className="font-bold">Rejected By:</span> {report.resolution.verifiedBy} •{' '}
-                          <span>Reason: {report.resolution.rejectionReason}</span>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Verification Review Trigger Buttons (Official / Inspector Viva Demo) */}
-                    {(report.resolution.verificationStatus === 'pending_review' || report.status === 'resolution_submitted') && (
-                      <div className="pt-1 flex flex-wrap items-center justify-between gap-2 border-t border-emerald-200/50">
-                        <span className="text-[11px] text-slate-600 font-medium">
-                          Civic Review Step:
-                        </span>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setVerifyModalReportId(report.reportId);
-                              setVerifyAction('verify');
-                              setVerifyBy('Executive Engineer SAS Nagar');
-                              setVerifyNotes('Physical patch confirmed smooth and flush with road surface.');
-                            }}
-                            className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3 py-1.5 rounded-lg text-xs shadow-2xs transition-colors"
-                          >
-                            ✓ Verify &amp; Close Complaint
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setVerifyModalReportId(report.reportId);
-                              setVerifyAction('reject');
-                              setVerifyBy('Citizen Auditor');
-                              setVerifyNotes('Pothole filled with loose gravel only; surface is still uneven.');
-                            }}
-                            className="bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 font-semibold px-3 py-1.5 rounded-lg text-xs transition-colors"
-                          >
-                            ✕ Reject Closure
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Accountable Closure Action Buttons for In-Progress Reports */}
-                {!hasResolution && canSubmitResolution && (
-                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <span className="font-bold text-slate-900 block">Accountable Closure Controls</span>
-                      <p className="text-[11px] text-slate-500">
-                        Resolution requires mandatory after-repair photographic proof.
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setClosureModalReportId(report.reportId);
-                          setClosureError(null);
-                        }}
-                        className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3 py-1.5 rounded-lg text-xs shadow-2xs transition-colors inline-flex items-center gap-1.5"
-                      >
-                        <span>📷</span>
-                        <span>Submit After-Repair Evidence</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleTestGuardrail(report.reportId)}
-                        disabled={actionLoading === `guardrail-${report.reportId}`}
-                        className="bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-medium px-2.5 py-1.5 rounded-lg text-xs transition-colors disabled:opacity-50"
-                        title="Simulate attempt to close report without evidence to demonstrate server-side guardrail"
-                      >
-                        {actionLoading === `guardrail-${report.reportId}` ? 'Testing…' : '🛡 Test Guardrail'}
-                      </button>
-                    </div>
                   </div>
                 )}
 
@@ -610,21 +560,16 @@ export function HistoryPage() {
                     )}
                     {report.emailTrace?.status === 'AUTHORITY_RESPONSE_RECEIVED' ? (
                       <div className="flex items-center gap-1.5 text-indigo-900 font-bold">
-                        <span>✓</span>{' '}
-                        <span>
-                          {report.emailTrace.provider === 'demo-email-provider'
-                            ? 'Demo response received'
-                            : 'Authority response received'}
-                        </span>
+                        <span>✓</span> <span>Authority response received</span>
                       </div>
                     ) : report.emailTrace?.status === 'EMAIL_SENT' ? (
                       <div className="flex items-center gap-1.5 text-amber-800 font-semibold">
                         <span>○</span> <span>Awaiting response</span>
                       </div>
                     ) : null}
-                    {hasResolution && (
+                    {report.status === 'resolved' && (
                       <div className="flex items-center gap-1.5 text-emerald-800 font-bold col-span-2 sm:col-span-1">
-                        <span>✓</span> <span>After-repair evidence submitted</span>
+                        <span>✓</span> <span>Verified Fixed (PII purged)</span>
                       </div>
                     )}
                   </div>
@@ -672,7 +617,7 @@ export function HistoryPage() {
                       </div>
                     )}
 
-                    {/* Email Trace Details */}
+                    {/* Anonymous Email Trace Details (Zero PII) */}
                     {report.emailTrace && (
                       <div className="space-y-2.5 bg-white p-3.5 rounded-xl border border-slate-200">
                         <div className="flex items-center justify-between">
@@ -698,15 +643,16 @@ export function HistoryPage() {
                               <span className="font-mono text-slate-900">{report.emailTrace.emailThreadId}</span>
                             </div>
                           )}
-                          {report.emailTrace.sendReporterCopy && report.emailTrace.reporterEmail && (
-                            <div className="sm:col-span-2">
-                              <span className="text-slate-500">Citizen Private Copy (BCC):</span>{' '}
-                              <span className="font-mono text-slate-900">{report.emailTrace.reporterEmail}</span>
-                            </div>
-                          )}
+                          <div className="sm:col-span-2 text-slate-500">
+                            Reporter Identity:{' '}
+                            <span className="font-semibold text-emerald-800">
+                              {report.status === 'resolved'
+                                ? 'Anonymous (reporter email permanently purged on closure)'
+                                : 'Protected (citizen email hidden from public library)'}
+                            </span>
+                          </div>
                         </div>
 
-                        {/* Authority Response if present */}
                         {report.emailTrace.authorityResponse && (
                           <div className="mt-3 p-3 bg-indigo-50/70 border border-indigo-200 rounded-lg space-y-1.5">
                             <div className="flex items-center justify-between">
@@ -716,9 +662,6 @@ export function HistoryPage() {
                                 report.emailTrace.authorityResponse.sender?.toLowerCase().includes('demo')
                                   ? 'Demo Authority Response'
                                   : 'Official Authority Response'}
-                              </span>
-                              <span className="text-[10px] bg-amber-100 text-amber-900 border border-amber-300 font-bold px-2 py-0.5 rounded-full">
-                                DEMO RESPONSE
                               </span>
                             </div>
                             <div className="text-[11px] text-indigo-950 font-semibold">
@@ -730,50 +673,39 @@ export function HistoryPage() {
                             <div className="mt-1 bg-white p-2.5 rounded border border-indigo-100 font-mono text-[11px] text-slate-800 whitespace-pre-wrap leading-relaxed">
                               {report.emailTrace.authorityResponse.body}
                             </div>
-                            {report.emailTrace.sendReporterCopy && report.emailTrace.reporterEmail && (
-                              <div className="mt-2 text-[11px] bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-lg p-2.5 space-y-1">
-                                <div className="flex items-center gap-1.5 font-bold text-emerald-800">
-                                  <span>✓</span>
-                                  <span>Official Government Response Forwarded to Citizen</span>
-                                </div>
-                                <div className="text-[10px] text-slate-600">
-                                  Forwarded from <span className="font-mono font-semibold text-slate-800">RoadSense Mohali &lt;pangelenepangelene@gmail.com&gt;</span> to <span className="font-mono font-semibold text-slate-800">{report.emailTrace.reporterEmail}</span>
-                                </div>
+                            {report.emailTrace.sendReporterCopy && (
+                              <div className="mt-2 text-[11px] bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-lg p-2.5">
+                                <span className="font-bold text-emerald-800">
+                                  ✓ Notification privately forwarded to anonymous reporter
+                                </span>
+                                {report.status === 'resolved' && (
+                                  <span className="block text-[10px] text-emerald-700 mt-0.5">
+                                    Reporter email PII has been purged from the stored database record.
+                                  </span>
+                                )}
                               </div>
                             )}
                           </div>
                         )}
 
-                        {/* Interactive Simulation / Sync Buttons for Demonstration */}
                         <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                           <span className="text-[11px] text-slate-500 font-medium">
-                            Live Demo Testing:
+                            Authority Inbox Sync:
                           </span>
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => handleSimulateReply(report.reportId)}
-                              disabled={actionLoading === report.reportId}
-                              className="text-xs bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-semibold px-3 py-1.5 rounded-lg transition-colors inline-flex items-center gap-1 disabled:opacity-50"
-                              title="Simulate official government authority response"
-                            >
-                              <span>{actionLoading === report.reportId ? 'Simulating…' : '📨 Simulate Government Reply'}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleSyncReplies()}
-                              disabled={actionLoading === 'sync'}
-                              className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 font-semibold px-2.5 py-1.5 rounded-lg transition-colors inline-flex items-center gap-1 disabled:opacity-50"
-                              title="Check authority inbox for incoming replies"
-                            >
-                              <span>{actionLoading === 'sync' ? 'Syncing…' : '🔄 Sync Replies'}</span>
-                            </button>
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleSyncReplies()}
+                            disabled={actionLoading === 'sync'}
+                            className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 font-semibold px-2.5 py-1.5 rounded-lg transition-colors inline-flex items-center gap-1 disabled:opacity-50"
+                            title="Check authority inbox for incoming replies"
+                          >
+                            <span>{actionLoading === 'sync' ? 'Syncing…' : '🔄 Sync Replies'}</span>
+                          </button>
                         </div>
                       </div>
                     )}
 
-                    {/* Resolution Audit Trail (Section 4) */}
+                    {/* Resolution Audit Trail */}
                     {report.resolutionAuditTrail && report.resolutionAuditTrail.length > 0 && (
                       <div className="space-y-2 bg-white p-3.5 rounded-xl border border-slate-200">
                         <span className="font-bold text-slate-900 block text-xs">
@@ -834,232 +766,6 @@ export function HistoryPage() {
               </div>
             );
           })}
-        </div>
-      )}
-
-      {/* ─── MODAL: SUBMIT AFTER-REPAIR RESOLUTION EVIDENCE ─── */}
-      {closureModalReportId && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">
-                  Submit After-Repair Evidence
-                </h3>
-                <p className="text-xs text-slate-500 font-mono">
-                  Report: {closureModalReportId}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setClosureModalReportId(null)}
-                className="text-slate-400 hover:text-slate-700 text-lg leading-none font-bold"
-              >
-                ✕
-              </button>
-            </div>
-
-            {closureError && (
-              <div className="bg-red-50 border border-red-200 text-red-900 p-3 rounded-xl text-xs font-medium">
-                {closureError}
-              </div>
-            )}
-
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className="font-bold text-slate-700 block mb-1">
-                  After-Repair Photograph (Mandatory) <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) setClosureFile(f);
-                  }}
-                  className="w-full text-xs file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
-                />
-                <p className="text-[11px] text-slate-500 mt-1">
-                  Must be a new photograph showing the repaired road surface. Identical reuse of before-photo is strictly rejected by server fraud detection.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">
-                    Submitted By Role
-                  </label>
-                  <select
-                    value={closureRole}
-                    onChange={(e) => setClosureRole(e.target.value as any)}
-                    className="w-full border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs bg-white focus:ring-2 focus:ring-blue-600"
-                  >
-                    <option value="official">Municipal Authority / PWD</option>
-                    <option value="inspector">Contractor / Inspector</option>
-                    <option value="citizen">Citizen Reporter</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">
-                    Submitter Email (Optional)
-                  </label>
-                  <input
-                    type="email"
-                    value={closureEmail}
-                    onChange={(e) => setClosureEmail(e.target.value)}
-                    placeholder="official@mohali.gov.in"
-                    className="w-full border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs focus:ring-2 focus:ring-blue-600"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="font-bold text-slate-700 block mb-1">
-                  Repair &amp; Material Notes
-                </label>
-                <textarea
-                  value={closureNotes}
-                  onChange={(e) => setClosureNotes(e.target.value)}
-                  placeholder="e.g. Cavity cleared, tack coat applied, hot-mix asphalt filled and roller compacted."
-                  rows={3}
-                  className="w-full border border-slate-300 rounded-xl p-2.5 text-xs focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setClosureModalReportId(null)}
-                className="px-4 py-2 border border-slate-300 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={!closureFile || actionLoading?.startsWith('submit-closure')}
-                onClick={() => handleSubmitClosure(closureModalReportId)}
-                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-xs disabled:opacity-50 transition-colors"
-              >
-                {actionLoading?.startsWith('submit-closure') ? 'Submitting & Analyzing…' : 'Submit Evidence for Verification'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ─── MODAL: VERIFY OR REJECT AFTER-REPAIR RESOLUTION ─── */}
-      {verifyModalReportId && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">
-                  {verifyAction === 'verify' ? 'Approve & Verify Closure' : 'Reject Incomplete Closure'}
-                </h3>
-                <p className="text-xs text-slate-500 font-mono">
-                  Report: {verifyModalReportId}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setVerifyModalReportId(null)}
-                className="text-slate-400 hover:text-slate-700 text-lg leading-none font-bold"
-              >
-                ✕
-              </button>
-            </div>
-
-            {verifyError && (
-              <div className="bg-red-50 border border-red-200 text-red-900 p-3 rounded-xl text-xs font-medium">
-                {verifyError}
-              </div>
-            )}
-
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className="font-bold text-slate-700 block mb-1">
-                  Decision
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setVerifyAction('verify')}
-                    className={`py-2 px-3 rounded-xl font-bold border transition-colors ${
-                      verifyAction === 'verify'
-                        ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    ✓ Approve Closure
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setVerifyAction('reject')}
-                    className={`py-2 px-3 rounded-xl font-bold border transition-colors ${
-                      verifyAction === 'reject'
-                        ? 'bg-rose-50 text-rose-900 border-rose-300'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    ✕ Reject Closure
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="font-bold text-slate-700 block mb-1">
-                  Reviewer Name / Title <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={verifyBy}
-                  onChange={(e) => setVerifyBy(e.target.value)}
-                  className="w-full border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
-
-              <div>
-                <label className="font-bold text-slate-700 block mb-1">
-                  {verifyAction === 'verify' ? 'Verification Notes' : 'Rejection Reason (Required)'}
-                </label>
-                <textarea
-                  value={verifyNotes}
-                  onChange={(e) => setVerifyNotes(e.target.value)}
-                  rows={3}
-                  placeholder={
-                    verifyAction === 'verify'
-                      ? 'e.g. Visual and tactile review confirmed road surface is flush and fully restored.'
-                      : 'e.g. Repairs unacceptable: pothole filled with loose gravel only; surface remains hazardous.'
-                  }
-                  className="w-full border border-slate-300 rounded-xl p-2.5 text-xs focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setVerifyModalReportId(null)}
-                className="px-4 py-2 border border-slate-300 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={actionLoading?.startsWith('verify')}
-                onClick={() => handleVerifyResolution(verifyModalReportId)}
-                className={`px-4 py-2 text-white rounded-xl text-xs font-semibold shadow-xs disabled:opacity-50 transition-colors ${
-                  verifyAction === 'verify'
-                    ? 'bg-emerald-600 hover:bg-emerald-700'
-                    : 'bg-rose-600 hover:bg-rose-700'
-                }`}
-              >
-                {actionLoading?.startsWith('verify') ? 'Processing…' : verifyAction === 'verify' ? 'Confirm Resolution' : 'Confirm Rejection'}
-              </button>
-            </div>
-          </div>
         </div>
       )}
     </div>

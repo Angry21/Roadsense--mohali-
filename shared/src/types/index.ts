@@ -351,6 +351,7 @@ export interface ResolutionOpticalInspection {
 export interface ResolutionEvidence {
   resolutionId: string;
   afterPhoto: {
+    imageId?: string;
     fileName: string;
     mimeType: string;
     sizeBytes: number;
@@ -369,6 +370,7 @@ export interface ResolutionEvidence {
   };
   submittedByRole: 'citizen' | 'official' | 'inspector';
   submittedByEmail?: string;
+  source?: string;
   notes: string;
   submittedAt: string; // ISO-8601
   opticalInspection?: ResolutionOpticalInspection;
@@ -419,6 +421,8 @@ export interface ReportHistoryItem {
   };
   routingStatus: 'routed' | 'unrouted';
   suggestedAuthorityName?: string;
+  areaLabel?: string;
+  roadName?: string;
   duplicate: DuplicateCheckResult;
   status: ReportStatus;
   complaint?: ComplaintDraft | null;

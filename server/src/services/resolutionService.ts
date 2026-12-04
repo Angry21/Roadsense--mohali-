@@ -40,6 +40,28 @@ export interface SubmitResolutionOptions {
   notes: string;
 }
 
+export const AUTHORITY_MAX_PROXIMITY_METERS = 20;
+
+export interface AuthorityEmailResolutionOptions {
+  reportId: string;
+  imageBuffer: Buffer;
+  fileName: string;
+  mimeType: string;
+  submittedByEmail?: string;
+  notes?: string;
+  source?: 'authority_email_verified' | 'email_reply';
+}
+
+export interface AuthorityResolutionGateResult {
+  doc: IReportDocument;
+  afterImageId: string;
+  afterSha256: string;
+  distanceMeters: number;
+  potholesDetected: number;
+  confidence: number;
+  opticalSummary: string;
+}
+
 export interface VerifyResolutionOptions {
   reportId: string;
   installationId: string;
@@ -219,6 +241,7 @@ export class ResolutionService {
     const resolutionRecord: ResolutionEvidence = {
       resolutionId,
       afterPhoto: {
+        imageId: storedImage.imageId,
         fileName: storedImage.originalFileName,
         mimeType: storedImage.mimeType,
         sizeBytes: storedImage.sizeBytes,
@@ -352,6 +375,249 @@ export class ResolutionService {
 
     await doc.save();
     return doc;
+  }
+
+  private async recordAuthorityRejection(
+    doc: IReportDocument,
+    source: string,
+    submittedByEmail: string | undefined,
+    notes: string
+  ): Promise<void> {
+    if (!doc.resolutionAuditTrail) {
+      doc.resolutionAuditTrail = [];
+    }
+    doc.resolutionAuditTrail.push({
+      auditId: `AUD-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
+      action: 'RESOLUTION_REJECTED',
+      previousStatus: doc.status,
+      newStatus: doc.status,
+      timestamp: new Date().toISOString(),
+      performedByRole: 'official',
+      performedByEmail: submittedByEmail,
+      source,
+      notes,
+    });
+    await doc.save();
+  }
+
+  /**
+   * Strict 4-gate automated verification for municipal authority email replies:
+   * 1. Anti-fraud SHA-256 hash check vs original report image (IDENTICAL_EVIDENCE_REJECTED)
+   * 2. Mandatory embedded EXIF GPS metadata (AUTHORITY_EXIF_REQUIRED)
+   * 3. Strict <= 20m Haversine proximity check (AUTHORITY_LOCATION_MISMATCH)
+   * 4. Full-frame local YOLOv8 optical check requiring 0 detections (RESIDUAL_DAMAGE_DETECTED)
+   *
+   * Only transitions to `resolved` when ALL 4 gates pass.
+   */
+  async ingestAuthorityEmailResolution(
+    options: AuthorityEmailResolutionOptions
+  ): Promise<AuthorityResolutionGateResult> {
+    const {
+      reportId,
+      imageBuffer,
+      fileName,
+      mimeType,
+      submittedByEmail,
+      notes,
+      source = 'authority_email_verified',
+    } = options;
+
+    const doc = await ReportModel.findOne({ reportId });
+    if (!doc) {
+      throw createAppError('Report not found.', 404, 'REPORT_NOT_FOUND');
+    }
+
+    const eligibleStatuses: ReportStatus[] = [
+      'submitted_by_user',
+      'reference_recorded',
+      'acknowledged',
+      'in_progress',
+      'resolution_submitted',
+      'rejected_closure',
+    ];
+
+    if (!eligibleStatuses.includes(doc.status)) {
+      throw createAppError(
+        `Cannot process authority closure: report is in state '${doc.status}'.`,
+        400,
+        'INVALID_REPORT_STATE'
+      );
+    }
+
+    if (!imageBuffer || imageBuffer.length < 16) {
+      throw createAppError('After-repair image evidence is empty or invalid.', 400, 'IMG_INVALID');
+    }
+
+    const allowedMimes = ['image/jpeg', 'image/png', 'image/webp'];
+    if (!allowedMimes.includes(mimeType)) {
+      throw createAppError('After-repair photograph must be a JPEG, PNG, or WebP image.', 400, 'IMG_UNSUPPORTED');
+    }
+
+    if (imageBuffer.length > 15 * 1024 * 1024) {
+      throw createAppError('After-repair photograph exceeds 15 MB limit.', 400, 'IMG_TOO_LARGE');
+    }
+
+    // Gate 1: Anti-fraud SHA-256 comparison against original before-photo
+    const afterSha256 = crypto.createHash('sha256').update(imageBuffer).digest('hex');
+    if (doc.image?.sha256 && doc.image.sha256.toLowerCase() === afterSha256.toLowerCase()) {
+      const msg =
+        'Invalid resolution evidence: submitted after-repair photograph is identical to the original damage photograph. Distinct post-repair photographic evidence is required.';
+      await this.recordAuthorityRejection(doc, source, submittedByEmail, `IDENTICAL_EVIDENCE_REJECTED: ${msg}`);
+      throw createAppError(msg, 400, 'IDENTICAL_EVIDENCE_REJECTED');
+    }
+
+    // Gate 2: Mandatory EXIF GPS metadata (no manual fallback for authorities)
+    const parsedExif = parseExifGps(imageBuffer);
+    if (
+      !parsedExif.hasGps ||
+      parsedExif.latitude === null ||
+      parsedExif.longitude === null ||
+      !Number.isFinite(parsedExif.latitude) ||
+      !Number.isFinite(parsedExif.longitude)
+    ) {
+      const msg =
+        'Authority closure rejected: valid embedded EXIF GPS metadata is strictly required on after-repair photographs.';
+      await this.recordAuthorityRejection(doc, source, submittedByEmail, `AUTHORITY_EXIF_REQUIRED: ${msg}`);
+      throw createAppError(msg, 400, 'AUTHORITY_EXIF_REQUIRED');
+    }
+
+    // Gate 3: Strict <= 20m proximity from original reported coordinates
+    if (!doc.location?.coordinates || doc.location.coordinates.length !== 2) {
+      const msg =
+        'Authority closure rejected: original report lacks GPS coordinates to verify 20m repair proximity.';
+      await this.recordAuthorityRejection(doc, source, submittedByEmail, `AUTHORITY_LOCATION_MISMATCH: ${msg}`);
+      throw createAppError(msg, 400, 'AUTHORITY_LOCATION_MISMATCH');
+    }
+
+    const origLon = doc.location.coordinates[0];
+    const origLat = doc.location.coordinates[1];
+    const rawDistanceMeters = haversineDistanceMeters(
+      origLat,
+      origLon,
+      parsedExif.latitude,
+      parsedExif.longitude
+    );
+    const distanceMeters = Number(rawDistanceMeters.toFixed(1));
+
+    if (rawDistanceMeters > AUTHORITY_MAX_PROXIMITY_METERS) {
+      const msg = `Authority closure rejected: after-repair photo GPS is ${distanceMeters}m away from the original report (maximum allowed: ${AUTHORITY_MAX_PROXIMITY_METERS}m).`;
+      await this.recordAuthorityRejection(doc, source, submittedByEmail, `AUTHORITY_LOCATION_MISMATCH: ${msg}`);
+      throw createAppError(msg, 400, 'AUTHORITY_LOCATION_MISMATCH');
+    }
+
+    // Gate 4: Full-frame local YOLOv8 optical verification (0 surface cavities required)
+    let count = 0;
+    let conf = 0;
+    try {
+      const aiResult = await this.yoloProvider.analyzeRoadImage({
+        imageBuffer,
+        mimeType,
+      });
+
+      count =
+        (aiResult.analysis as any).detection_count ??
+        (aiResult.analysis as any).detectionCount ??
+        (aiResult.analysis as any).boxes?.length ??
+        0;
+      conf =
+        (aiResult.analysis as any).model_confidence ??
+        (aiResult.analysis as any).modelConfidence ??
+        (aiResult.analysis as any).boxes?.[0]?.confidence ??
+        0;
+    } catch (aiErr) {
+      const msg = `Authority closure rejected: post-repair YOLOv8 optical verification failed (${(aiErr as Error)?.message || 'unavailable'}).`;
+      await this.recordAuthorityRejection(doc, source, submittedByEmail, `OPTICAL_VERIFICATION_UNAVAILABLE: ${msg}`);
+      throw createAppError(msg, 503, 'OPTICAL_VERIFICATION_UNAVAILABLE');
+    }
+
+    if (count > 0) {
+      const msg = `Authority closure rejected: YOLOv8 post-repair optical inspection still detected ${count} surface defect(s) (confidence: ${(conf * 100).toFixed(1)}%). Ticket remains open.`;
+      await this.recordAuthorityRejection(doc, source, submittedByEmail, `RESIDUAL_DAMAGE_DETECTED: ${msg}`);
+      throw createAppError(msg, 400, 'RESIDUAL_DAMAGE_DETECTED');
+    }
+
+    // All 4 gates passed — save permanent after-repair image and close as 'resolved'
+    const storedImage = saveOriginalImage(
+      imageBuffer,
+      fileName || 'after_repair_photo.jpg',
+      mimeType,
+      0,
+      0,
+      true
+    );
+
+    const resolutionId = `RES-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+    const verifiedAt = new Date().toISOString();
+    const opticalSummary = `Verified: 0 visible surface cavities detected via full-frame YOLOv8 optical check (${distanceMeters}m from original report; distinct SHA-256). Note: optical check only; does not certify subsurface asphalt compaction.`;
+
+    const resolutionRecord: ResolutionEvidence = {
+      resolutionId,
+      afterPhoto: {
+        imageId: storedImage.imageId,
+        fileName: storedImage.originalFileName,
+        mimeType: storedImage.mimeType,
+        sizeBytes: storedImage.sizeBytes,
+        width: storedImage.width,
+        height: storedImage.height,
+        sha256: storedImage.sha256,
+        filePath: storedImage.filePath,
+        uploadedAt: storedImage.uploadedAt,
+      },
+      location: {
+        latitude: parsedExif.latitude,
+        longitude: parsedExif.longitude,
+        accuracyMeters: 10,
+        source: 'exif',
+        distanceFromOriginalMeters: distanceMeters,
+      },
+      submittedByRole: 'official',
+      submittedByEmail,
+      source,
+      notes: notes?.trim() || 'After-repair photograph verified via municipal authority email gates.',
+      submittedAt: verifiedAt,
+      opticalInspection: {
+        assessment: 'undamaged',
+        damageType: null,
+        potholesDetected: 0,
+        confidence: 0,
+        summary: opticalSummary,
+      },
+      verificationStatus: 'verified',
+      verifiedBy: submittedByEmail || 'Authority Verified Email Pipeline',
+      verifiedAt,
+      verificationNotes: `All 4 authority closure gates passed (SHA-256 unique, EXIF GPS ${distanceMeters}m <= ${AUTHORITY_MAX_PROXIMITY_METERS}m, 0 YOLOv8 cavities).`,
+    };
+
+    const previousStatus = doc.status;
+    doc.resolution = resolutionRecord;
+    doc.status = 'resolved';
+
+    if (!doc.resolutionAuditTrail) {
+      doc.resolutionAuditTrail = [];
+    }
+    doc.resolutionAuditTrail.push({
+      auditId: `AUD-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
+      action: 'RESOLUTION_VERIFIED',
+      previousStatus,
+      newStatus: 'resolved',
+      timestamp: verifiedAt,
+      performedByRole: 'official',
+      performedByEmail: submittedByEmail,
+      source,
+      notes: resolutionRecord.verificationNotes,
+    });
+
+    await doc.save();
+
+    return {
+      doc,
+      afterImageId: storedImage.imageId,
+      afterSha256,
+      distanceMeters,
+      potholesDetected: 0,
+      confidence: 0,
+      opticalSummary,
+    };
   }
 }
 
