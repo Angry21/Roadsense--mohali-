@@ -24,6 +24,40 @@ const MOHALI_AREA_CHIPS = [
   { label: 'Airport Road PR-7', value: 'Airport Road' },
 ] as const;
 
+function EvidenceImage({
+  imageId,
+  alt,
+  className,
+  fallbackText,
+  fallbackClassName,
+}: {
+  imageId?: string;
+  alt: string;
+  className: string;
+  fallbackText: string;
+  fallbackClassName: string;
+}) {
+  const [hasError, setHasError] = useState(false);
+
+  if (!imageId || hasError) {
+    return (
+      <div className={fallbackClassName}>
+        <span>{fallbackText}</span>
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={`/api/images/${imageId}`}
+      alt={alt}
+      className={className}
+      loading="lazy"
+      onError={() => setHasError(true)}
+    />
+  );
+}
+
 export function HistoryPage() {
   const [reports, setReports] = useState<ReportHistoryItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -327,7 +361,11 @@ export function HistoryPage() {
                   <div>
                     <span className="text-[11px] text-slate-500 block uppercase font-bold">Damage Type</span>
                     <span className="font-semibold capitalize text-slate-900 text-sm mt-0.5 block">
-                      {report.ai.damageType ? report.ai.damageType.replace(/_/g, ' ') : 'None detected'}
+                      {report.ai.damageType
+                        ? report.ai.damageType.replace(/_/g, ' ')
+                        : report.ai.assessment === 'damaged'
+                          ? 'Pothole / Road Damage'
+                          : 'None detected'}
                     </span>
                   </div>
 
@@ -336,7 +374,9 @@ export function HistoryPage() {
                     <span className="font-semibold capitalize text-slate-900 text-sm mt-0.5 block">
                       {report.ai.modelConfidence != null
                         ? `${(report.ai.modelConfidence * 100).toFixed(1)}%`
-                        : report.ai.severity || 'Detected'}
+                        : report.ai.detectionCount && report.ai.detectionCount > 0
+                          ? `${report.ai.detectionCount} detected`
+                          : report.ai.severity || 'Detected'}
                     </span>
                   </div>
 
@@ -394,18 +434,13 @@ export function HistoryPage() {
                         <span className="text-[10px] font-bold uppercase text-slate-500 block">
                           Before Repair (Citizen Damage Report)
                         </span>
-                        {report.imageId ? (
-                          <img
-                            src={`/api/images/${report.imageId}`}
-                            alt={`Before repair road damage for ${report.reportId}`}
-                            className="w-full h-40 object-cover rounded-lg border border-slate-200 bg-slate-100"
-                            loading="lazy"
-                          />
-                        ) : (
-                          <div className="h-24 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center text-[11px] text-slate-500 px-2 text-center">
-                            Original damage photo archived
-                          </div>
-                        )}
+                        <EvidenceImage
+                          imageId={report.imageId}
+                          alt={`Before repair road damage for ${report.reportId}`}
+                          className="w-full h-40 object-cover rounded-lg border border-slate-200 bg-slate-100"
+                          fallbackText="Original damage photo preview unavailable (text-only seed or archived file)"
+                          fallbackClassName="h-24 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center text-[11px] text-slate-500 px-3 text-center"
+                        />
                         <p className="text-[10px] text-slate-500 capitalize">
                           Detected: {report.ai.damageType ? report.ai.damageType.replace(/_/g, ' ') : 'Pothole'}
                         </p>
@@ -415,18 +450,13 @@ export function HistoryPage() {
                         <span className="text-[10px] font-bold uppercase text-emerald-700 block">
                           After Repair (Verified Authority Photo)
                         </span>
-                        {report.resolution.afterPhoto.imageId ? (
-                          <img
-                            src={`/api/images/${report.resolution.afterPhoto.imageId}`}
-                            alt={`Verified after repair photo for ${report.reportId}`}
-                            className="w-full h-40 object-cover rounded-lg border border-emerald-200 bg-slate-100"
-                            loading="lazy"
-                          />
-                        ) : (
-                          <div className="h-24 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-[11px] text-emerald-800 px-2 text-center">
-                            {report.resolution.afterPhoto.fileName}
-                          </div>
-                        )}
+                        <EvidenceImage
+                          imageId={report.resolution.afterPhoto.imageId}
+                          alt={`Verified after repair photo for ${report.reportId}`}
+                          className="w-full h-40 object-cover rounded-lg border border-emerald-200 bg-slate-100"
+                          fallbackText={report.resolution.afterPhoto.fileName || 'After-repair photo archived'}
+                          fallbackClassName="h-24 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-[11px] text-emerald-800 px-3 text-center"
+                        />
                         <p className="font-medium text-slate-900 text-[11px] truncate">
                           {report.resolution.afterPhoto.fileName}
                         </p>
@@ -481,11 +511,12 @@ export function HistoryPage() {
                   </div>
                 ) : report.imageId ? (
                   <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center gap-3">
-                    <img
-                      src={`/api/images/${report.imageId}`}
+                    <EvidenceImage
+                      imageId={report.imageId}
                       alt={`Reported road damage photo for ${report.reportId}`}
                       className="w-24 h-18 object-cover rounded-lg border border-slate-200 shrink-0 bg-slate-100"
-                      loading="lazy"
+                      fallbackText="Photo archived"
+                      fallbackClassName="w-24 h-18 rounded-lg bg-slate-100 border border-slate-200 shrink-0 flex items-center justify-center text-[10px] text-slate-500 text-center px-1"
                     />
                     <div className="text-xs text-slate-600 space-y-0.5">
                       <span className="font-bold text-slate-900 block">Before-Repair Damage Photo</span>

@@ -36,6 +36,15 @@ function ensureUploadsDir(): string {
   return uploadsDir;
 }
 
+function getCandidateUploadDirs(): string[] {
+  const dirs = [
+    ensureUploadsDir(),
+    path.resolve(process.cwd(), 'uploads'),
+    path.resolve(process.cwd(), '../uploads'),
+  ];
+  return Array.from(new Set(dirs)).filter((dir) => fs.existsSync(dir));
+}
+
 export function storeImageBuffer(
   buffer: Buffer,
   mimeType: string,
@@ -89,24 +98,24 @@ export function getImageById(imageId: string): StoredImageInfo | null {
   const cached = inMemoryImageCache.get(imageId);
   if (cached) return cached.info;
 
-  const uploadsDir = ensureUploadsDir();
-  if (!fs.existsSync(uploadsDir)) return null;
-  const files = fs.readdirSync(uploadsDir);
-  const match = files.find((f) => f.startsWith(imageId));
-  if (match) {
-    const fullPath = path.join(uploadsDir, match);
-    const stats = fs.statSync(fullPath);
-    return {
-      imageId,
-      originalFileName: match,
-      mimeType: match.endsWith('.png') ? 'image/png' : match.endsWith('.webp') ? 'image/webp' : 'image/jpeg',
-      sizeBytes: stats.size,
-      width: 0,
-      height: 0,
-      sha256: '',
-      filePath: fullPath,
-      uploadedAt: stats.birthtime.toISOString(),
-    };
+  for (const dir of getCandidateUploadDirs()) {
+    const files = fs.readdirSync(dir);
+    const match = files.find((f) => f.startsWith(imageId));
+    if (match) {
+      const fullPath = path.join(dir, match);
+      const stats = fs.statSync(fullPath);
+      return {
+        imageId,
+        originalFileName: match,
+        mimeType: match.endsWith('.png') ? 'image/png' : match.endsWith('.webp') ? 'image/webp' : 'image/jpeg',
+        sizeBytes: stats.size,
+        width: 0,
+        height: 0,
+        sha256: '',
+        filePath: fullPath,
+        uploadedAt: stats.birthtime.toISOString(),
+      };
+    }
   }
   return null;
 }
@@ -122,12 +131,11 @@ export function getImageBuffer(imageId: string): Buffer | null {
     return fs.readFileSync(info.filePath);
   }
 
-  const uploadsDir = ensureUploadsDir();
-  if (fs.existsSync(uploadsDir)) {
-    const files = fs.readdirSync(uploadsDir);
+  for (const dir of getCandidateUploadDirs()) {
+    const files = fs.readdirSync(dir);
     const match = files.find((f) => f.startsWith(imageId) || f.includes(imageId));
     if (match) {
-      const fullPath = path.join(uploadsDir, match);
+      const fullPath = path.join(dir, match);
       if (fs.existsSync(fullPath)) {
         return fs.readFileSync(fullPath);
       }
