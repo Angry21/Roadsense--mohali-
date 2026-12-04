@@ -299,7 +299,7 @@ export function HistoryPage() {
               timeStyle: 'short',
             });
 
-            const hasResolution = Boolean(report.resolution);
+            const hasResolution = Boolean(report.resolution?.afterPhoto);
             const areaDisplay =
               report.areaLabel || report.roadName || report.complaint?.locationNote;
 
@@ -451,16 +451,18 @@ export function HistoryPage() {
                           After Repair (Verified Authority Photo)
                         </span>
                         <EvidenceImage
-                          imageId={report.resolution.afterPhoto.imageId}
+                          imageId={report.resolution.afterPhoto?.imageId}
                           alt={`Verified after repair photo for ${report.reportId}`}
                           className="w-full h-40 object-cover rounded-lg border border-emerald-200 bg-slate-100"
-                          fallbackText={report.resolution.afterPhoto.fileName || 'After-repair photo archived'}
+                          fallbackText={report.resolution.afterPhoto?.fileName || 'After-repair photo archived'}
                           fallbackClassName="h-24 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-[11px] text-emerald-800 px-3 text-center"
                         />
-                        <p className="font-medium text-slate-900 text-[11px] truncate">
-                          {report.resolution.afterPhoto.fileName}
-                        </p>
-                        {report.resolution.afterPhoto.sha256 && (
+                        {report.resolution.afterPhoto?.fileName && (
+                          <p className="font-medium text-slate-900 text-[11px] truncate">
+                            {report.resolution.afterPhoto.fileName}
+                          </p>
+                        )}
+                        {report.resolution.afterPhoto?.sha256 && (
                           <p className="font-mono text-[9px] text-slate-500 truncate" title={report.resolution.afterPhoto.sha256}>
                             SHA-256: {report.resolution.afterPhoto.sha256.slice(0, 16)}…
                           </p>

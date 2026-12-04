@@ -316,4 +316,35 @@ describe('HistoryPage Component (Public Pothole Library)', () => {
       expect(getSpy).toHaveBeenCalledWith({ area: 'Sector 70', status: 'resolved' });
     });
   });
+
+  it('renders cleanly when a report carries Mongoose default empty resolution without afterPhoto', async () => {
+    const partialReport: ReportHistoryItem = {
+      reportId: 'RS-MHL-PARTIAL-001',
+      imageId: 'IMG-BEFORE-001',
+      createdAt: '2026-12-04T20:05:46.369Z',
+      location: { latitude: 30.7046, longitude: 76.7179, accuracyMeters: 10 },
+      ai: { assessment: 'damaged', damageType: 'pothole', severity: null, description: '5 visible potholes.' },
+      routingStatus: 'routed',
+      suggestedAuthorityName: 'Municipal Corporation SAS Nagar (Mohali)',
+      duplicate: { isPossibleDuplicate: false, matchedReportId: null, distanceMeters: null, reason: 'Unique' },
+      status: 'submitted_by_user',
+      resolution: {
+        submittedByRole: 'citizen',
+        verificationStatus: 'pending_review',
+      } as any,
+    };
+
+    vi.spyOn(apiClient, 'getReports').mockResolvedValue({
+      ok: true,
+      reports: [partialReport],
+      requestId: 'req-partial-res',
+    });
+
+    renderHistoryPage();
+
+    await waitFor(() => {
+      expect(screen.getByText('RS-MHL-PARTIAL-001')).toBeInTheDocument();
+    });
+    expect(screen.getByText('Before-Repair Damage Photo')).toBeInTheDocument();
+  });
 });

@@ -380,7 +380,7 @@ export class MongoPersistenceService implements PersistenceService {
                   : undefined,
               }
             : undefined,
-          resolution: doc.resolution,
+          resolution: doc.resolution?.afterPhoto ? doc.resolution : undefined,
           resolutionAuditTrail: doc.resolutionAuditTrail,
         };
       });
@@ -533,7 +533,7 @@ export class MongoPersistenceService implements PersistenceService {
               approvedAt: doc.approvedComplaint.approvedAt?.toISOString() || doc.updatedAt.toISOString(),
             }
           : undefined,
-        resolution: doc.resolution,
+        resolution: doc.resolution?.afterPhoto ? doc.resolution : undefined,
         resolutionAuditTrail: doc.resolutionAuditTrail,
       };
     } catch (err: unknown) {
