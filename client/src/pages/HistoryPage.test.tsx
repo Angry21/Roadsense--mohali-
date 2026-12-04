@@ -347,4 +347,52 @@ describe('HistoryPage Component (Public Pothole Library)', () => {
     });
     expect(screen.getByText('Before-Repair Damage Photo')).toBeInTheDocument();
   });
+
+  it('showcases rejected authority closure photo with red YOLOv8 defect boxes and error banner', async () => {
+    const rejectedReport: ReportHistoryItem = {
+      reportId: 'RS-MHL-REJ-001',
+      imageId: 'IMG-BEFORE-REJ',
+      createdAt: '2026-12-05T03:00:00.000Z',
+      location: { latitude: 30.7046, longitude: 76.7179, accuracyMeters: 10 },
+      ai: { assessment: 'damaged', damageType: 'pothole', severity: null, description: 'Open pothole.' },
+      routingStatus: 'routed',
+      suggestedAuthorityName: 'Municipal Corporation SAS Nagar (Mohali)',
+      duplicate: { isPossibleDuplicate: false, matchedReportId: null, distanceMeters: null, reason: 'Unique' },
+      status: 'submitted_by_user',
+      rejectedResolution: {
+        imageId: 'IMG-AFTER-REJECTED-001',
+        fileName: 'mohali_phase7_fixed_exif.jpg',
+        rejectedCode: 'RESIDUAL_DAMAGE_DETECTED',
+        rejectedReason: 'Authority closure rejected: YOLOv8 post-repair optical inspection still detected 1 surface defect(s) (confidence: 41.7%). Ticket remains open.',
+        potholesDetected: 1,
+        confidence: 0.417,
+        width: 640,
+        height: 480,
+        boxes: [{ x1: 120, y1: 160, x2: 280, y2: 290, confidence: 0.417, class: 'pothole' }],
+        inspectedAt: '2026-12-05T03:35:36.000Z',
+      },
+    };
+
+    vi.spyOn(apiClient, 'getReports').mockResolvedValue({
+      ok: true,
+      reports: [rejectedReport],
+      requestId: 'req-rejected-photo',
+    });
+
+    renderHistoryPage();
+
+    await waitFor(() => {
+      expect(screen.getByText('RS-MHL-REJ-001')).toBeInTheDocument();
+    });
+
+    expect(screen.getByText('Authority Closure Photo Rejected — Ticket Remains Open')).toBeInTheDocument();
+    expect(screen.getByText('✕ 1 Residual Pothole Still Visible (41.7%)')).toBeInTheDocument();
+
+    const img = screen.getByAltText('Rejected after-repair evidence for RS-MHL-REJ-001') as HTMLImageElement;
+    expect(img).toHaveAttribute('src', '/api/images/IMG-AFTER-REJECTED-001');
+
+    const svg = screen.getByTestId('rejected-boxes-svg-RS-MHL-REJ-001');
+    expect(svg).toBeInTheDocument();
+    expect(svg).toHaveAttribute('viewBox', '0 0 640 480');
+  });
 });

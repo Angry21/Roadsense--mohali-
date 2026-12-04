@@ -144,6 +144,8 @@ export class LocalYOLOProvider implements AIProvider {
         model: inferenceOutput.model_name || this.model,
         schemaVersion: config.schemaVersion,
         promptVersion: config.promptVersion,
+        imageWidth: inferenceOutput.width,
+        imageHeight: inferenceOutput.height,
       },
     };
   }

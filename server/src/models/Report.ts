@@ -151,6 +151,7 @@ export interface IReportDocument extends Document {
     approvedAt: Date;
   };
   resolution?: ResolutionEvidence;
+  rejectedResolution?: import('@roadsense/shared').RejectedResolutionAttempt;
   resolutionAuditTrail?: ResolutionAuditEntry[];
   createdAt: Date;
   updatedAt: Date;
@@ -460,6 +461,19 @@ const reportSchema = new Schema<IReportDocument>(
       verifiedAt: { type: String },
       verificationNotes: { type: String },
       rejectionReason: { type: String },
+    },
+    rejectedResolution: {
+      imageId: { type: String },
+      fileName: { type: String },
+      rejectedCode: { type: String },
+      rejectedReason: { type: String },
+      potholesDetected: { type: Number },
+      confidence: { type: Number },
+      width: { type: Number },
+      height: { type: Number },
+      boxes: { type: [Schema.Types.Mixed], required: false },
+      distanceMeters: { type: Number },
+      inspectedAt: { type: String },
     },
     resolutionAuditTrail: [
       {

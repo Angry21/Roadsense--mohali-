@@ -17,6 +17,8 @@ import {
   type ResolutionEvidence,
   type ResolutionOpticalInspection,
   type ResolutionAuditEntry,
+  type RejectedResolutionAttempt,
+  type BoundingBox,
   type LocationEvidence,
   type ReportStatus,
   type DamageType,
@@ -381,10 +383,14 @@ export class ResolutionService {
     doc: IReportDocument,
     source: string,
     submittedByEmail: string | undefined,
-    notes: string
+    notes: string,
+    rejectedAttempt?: RejectedResolutionAttempt
   ): Promise<void> {
     if (!doc.resolutionAuditTrail) {
       doc.resolutionAuditTrail = [];
+    }
+    if (rejectedAttempt) {
+      doc.rejectedResolution = rejectedAttempt;
     }
     doc.resolutionAuditTrail.push({
       auditId: `AUD-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
@@ -462,7 +468,13 @@ export class ResolutionService {
     if (doc.image?.sha256 && doc.image.sha256.toLowerCase() === afterSha256.toLowerCase()) {
       const msg =
         'Invalid resolution evidence: submitted after-repair photograph is identical to the original damage photograph. Distinct post-repair photographic evidence is required.';
-      await this.recordAuthorityRejection(doc, source, submittedByEmail, `IDENTICAL_EVIDENCE_REJECTED: ${msg}`);
+      await this.recordAuthorityRejection(doc, source, submittedByEmail, `IDENTICAL_EVIDENCE_REJECTED: ${msg}`, {
+        imageId: doc.imageId,
+        fileName: fileName || 'after_repair_photo.jpg',
+        rejectedCode: 'IDENTICAL_EVIDENCE_REJECTED',
+        rejectedReason: msg,
+        inspectedAt: new Date().toISOString(),
+      });
       throw createAppError(msg, 400, 'IDENTICAL_EVIDENCE_REJECTED');
     }
 
@@ -477,7 +489,21 @@ export class ResolutionService {
     ) {
       const msg =
         'Authority closure rejected: valid embedded EXIF GPS metadata is strictly required on after-repair photographs.';
-      await this.recordAuthorityRejection(doc, source, submittedByEmail, `AUTHORITY_EXIF_REQUIRED: ${msg}`);
+      const storedRejected = saveOriginalImage(
+        imageBuffer,
+        fileName || 'rejected_no_exif.jpg',
+        mimeType,
+        0,
+        0,
+        false
+      );
+      await this.recordAuthorityRejection(doc, source, submittedByEmail, `AUTHORITY_EXIF_REQUIRED: ${msg}`, {
+        imageId: storedRejected.imageId,
+        fileName: storedRejected.originalFileName,
+        rejectedCode: 'AUTHORITY_EXIF_REQUIRED',
+        rejectedReason: msg,
+        inspectedAt: new Date().toISOString(),
+      });
       throw createAppError(msg, 400, 'AUTHORITY_EXIF_REQUIRED');
     }
 
@@ -501,29 +527,62 @@ export class ResolutionService {
 
     if (rawDistanceMeters > AUTHORITY_MAX_PROXIMITY_METERS) {
       const msg = `Authority closure rejected: after-repair photo GPS is ${distanceMeters}m away from the original report (maximum allowed: ${AUTHORITY_MAX_PROXIMITY_METERS}m).`;
-      await this.recordAuthorityRejection(doc, source, submittedByEmail, `AUTHORITY_LOCATION_MISMATCH: ${msg}`);
+      const storedRejected = saveOriginalImage(
+        imageBuffer,
+        fileName || 'rejected_location_mismatch.jpg',
+        mimeType,
+        0,
+        0,
+        true
+      );
+      await this.recordAuthorityRejection(doc, source, submittedByEmail, `AUTHORITY_LOCATION_MISMATCH: ${msg}`, {
+        imageId: storedRejected.imageId,
+        fileName: storedRejected.originalFileName,
+        rejectedCode: 'AUTHORITY_LOCATION_MISMATCH',
+        rejectedReason: msg,
+        distanceMeters,
+        inspectedAt: new Date().toISOString(),
+      });
       throw createAppError(msg, 400, 'AUTHORITY_LOCATION_MISMATCH');
     }
 
     // Gate 4: Full-frame local YOLOv8 optical verification (0 surface cavities required)
     let count = 0;
     let conf = 0;
+    let boxes: BoundingBox[] = [];
+    let imageWidth: number | undefined;
+    let imageHeight: number | undefined;
+
     try {
       const aiResult = await this.yoloProvider.analyzeRoadImage({
         imageBuffer,
         mimeType,
       });
 
+      const rawBoxes = (aiResult.analysis as any).boxes;
+      if (Array.isArray(rawBoxes)) {
+        boxes = rawBoxes.map((b: any) => ({
+          x1: Number(b.x1),
+          y1: Number(b.y1),
+          x2: Number(b.x2),
+          y2: Number(b.y2),
+          confidence: Number(b.confidence ?? 0),
+          class: String(b.class || b.className || 'pothole'),
+        }));
+      }
+
       count =
         (aiResult.analysis as any).detection_count ??
         (aiResult.analysis as any).detectionCount ??
-        (aiResult.analysis as any).boxes?.length ??
+        boxes.length ??
         0;
       conf =
         (aiResult.analysis as any).model_confidence ??
         (aiResult.analysis as any).modelConfidence ??
-        (aiResult.analysis as any).boxes?.[0]?.confidence ??
+        boxes[0]?.confidence ??
         0;
+      imageWidth = aiResult.meta?.imageWidth;
+      imageHeight = aiResult.meta?.imageHeight;
     } catch (aiErr) {
       const msg = `Authority closure rejected: post-repair YOLOv8 optical verification failed (${(aiErr as Error)?.message || 'unavailable'}).`;
       await this.recordAuthorityRejection(doc, source, submittedByEmail, `OPTICAL_VERIFICATION_UNAVAILABLE: ${msg}`);
@@ -532,7 +591,27 @@ export class ResolutionService {
 
     if (count > 0) {
       const msg = `Authority closure rejected: YOLOv8 post-repair optical inspection still detected ${count} surface defect(s) (confidence: ${(conf * 100).toFixed(1)}%). Ticket remains open.`;
-      await this.recordAuthorityRejection(doc, source, submittedByEmail, `RESIDUAL_DAMAGE_DETECTED: ${msg}`);
+      const storedRejected = saveOriginalImage(
+        imageBuffer,
+        fileName || 'rejected_residual_damage.jpg',
+        mimeType,
+        imageWidth || 0,
+        imageHeight || 0,
+        true
+      );
+      await this.recordAuthorityRejection(doc, source, submittedByEmail, `RESIDUAL_DAMAGE_DETECTED: ${msg}`, {
+        imageId: storedRejected.imageId,
+        fileName: storedRejected.originalFileName,
+        rejectedCode: 'RESIDUAL_DAMAGE_DETECTED',
+        rejectedReason: msg,
+        potholesDetected: count,
+        confidence: Number(conf.toFixed(3)),
+        width: imageWidth,
+        height: imageHeight,
+        boxes,
+        distanceMeters,
+        inspectedAt: new Date().toISOString(),
+      });
       throw createAppError(msg, 400, 'RESIDUAL_DAMAGE_DETECTED');
     }
 
@@ -590,6 +669,7 @@ export class ResolutionService {
 
     const previousStatus = doc.status;
     doc.resolution = resolutionRecord;
+    doc.rejectedResolution = undefined;
     doc.status = 'resolved';
 
     if (!doc.resolutionAuditTrail) {

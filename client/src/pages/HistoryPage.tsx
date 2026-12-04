@@ -15,7 +15,7 @@ import { FormEvent, useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { apiClient, ApiClientError } from '../services/apiClient';
 import { StatusBadge } from '../components/common/StatusBadge';
-import type { ReportHistoryItem } from '@roadsense/shared';
+import type { ReportHistoryItem, RejectedResolutionAttempt } from '@roadsense/shared';
 
 const MOHALI_AREA_CHIPS = [
   { label: 'All Areas', value: '' },
@@ -55,6 +55,143 @@ function EvidenceImage({
       loading="lazy"
       onError={() => setHasError(true)}
     />
+  );
+}
+
+function RejectedEvidencePhoto({
+  attempt,
+  reportId,
+}: {
+  attempt: RejectedResolutionAttempt;
+  reportId: string;
+}) {
+  const [hasError, setHasError] = useState(false);
+  const [dims, setDims] = useState<{ w: number; h: number }>({
+    w: attempt.width || 0,
+    h: attempt.height || 0,
+  });
+
+  const boxes = attempt.boxes || [];
+  const hasBoxes = boxes.length > 0 && dims.w > 0 && dims.h > 0;
+
+  let overlayLabel = `✕ REJECTED: ${attempt.rejectedCode}`;
+  if (attempt.rejectedCode === 'RESIDUAL_DAMAGE_DETECTED' && attempt.potholesDetected) {
+    const pct = attempt.confidence != null ? `${(attempt.confidence * 100).toFixed(1)}%` : '';
+    overlayLabel = `✕ ${attempt.potholesDetected} Residual Pothole${attempt.potholesDetected > 1 ? 's' : ''} Still Visible${pct ? ` (${pct})` : ''}`;
+  } else if (attempt.rejectedCode === 'AUTHORITY_LOCATION_MISMATCH' && attempt.distanceMeters != null) {
+    overlayLabel = `✕ GPS Mismatch: ${attempt.distanceMeters}m away (max 20m)`;
+  } else if (attempt.rejectedCode === 'AUTHORITY_EXIF_REQUIRED') {
+    overlayLabel = '✕ Rejected: Missing EXIF GPS';
+  } else if (attempt.rejectedCode === 'IDENTICAL_EVIDENCE_REJECTED') {
+    overlayLabel = '✕ Rejected: Reused Before-Photo';
+  }
+
+  return (
+    <div className="bg-rose-50/80 border-2 border-rose-300 rounded-xl p-4 text-xs space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rose-200 pb-2">
+        <div className="flex items-center gap-2">
+          <span className="text-base" aria-hidden="true">🚨</span>
+          <div>
+            <span className="font-bold text-rose-950 block">
+              Authority Closure Photo Rejected — Ticket Remains Open
+            </span>
+            <span className="font-mono text-[10px] text-rose-800">
+              {attempt.rejectedCode} • {attempt.fileName}
+            </span>
+          </div>
+        </div>
+        <span className="inline-flex items-center gap-1 font-bold text-[11px] bg-rose-600 text-white px-2.5 py-0.5 rounded-full">
+          <span>✕</span> Verification Failed
+        </span>
+      </div>
+
+      {/* Annotated Photo Itself with Error Overlay + YOLOv8 Bounding Boxes */}
+      <div className="relative rounded-lg overflow-hidden border-2 border-rose-500 bg-slate-900/5">
+        {attempt.imageId && !hasError ? (
+          <div className="relative w-full">
+            <img
+              src={`/api/images/${attempt.imageId}`}
+              alt={`Rejected after-repair evidence for ${reportId}`}
+              className="w-full h-auto max-h-72 object-contain block mx-auto bg-slate-950/5"
+              loading="lazy"
+              onLoad={(e) => {
+                const img = e.currentTarget;
+                if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+                  setDims({ w: img.naturalWidth, h: img.naturalHeight });
+                }
+              }}
+              onError={() => setHasError(true)}
+            />
+            {hasBoxes && (
+              <svg
+                data-testid={`rejected-boxes-svg-${reportId}`}
+                className="absolute inset-0 w-full h-full pointer-events-none"
+                viewBox={`0 0 ${dims.w} ${dims.h}`}
+                preserveAspectRatio="xMidYMid meet"
+              >
+                {boxes.map((box, i) => {
+                  const bw = Math.max(12, box.x2 - box.x1);
+                  const bh = Math.max(12, box.y2 - box.y1);
+                  const badgeW = Math.max(bw, Math.round(dims.w * 0.24));
+                  const badgeH = Math.max(24, Math.round(dims.h * 0.045));
+                  const fontSize = Math.max(14, Math.round(dims.h * 0.028));
+                  return (
+                    <g key={i}>
+                      <rect
+                        x={box.x1}
+                        y={box.y1}
+                        width={bw}
+                        height={bh}
+                        fill="rgba(239, 68, 68, 0.24)"
+                        stroke="#ef4444"
+                        strokeWidth={Math.max(4, Math.round(dims.w / 220))}
+                        rx="6"
+                      />
+                      <rect
+                        x={box.x1}
+                        y={Math.max(0, box.y1 - badgeH)}
+                        width={badgeW}
+                        height={badgeH}
+                        fill="#dc2626"
+                        rx="4"
+                      />
+                      <text
+                        x={box.x1 + 8}
+                        y={Math.max(badgeH - 6, box.y1 - 6)}
+                        fill="#ffffff"
+                        fontSize={fontSize}
+                        fontWeight="bold"
+                        fontFamily="system-ui, sans-serif"
+                      >
+                        {box.class || 'pothole'} {Math.round(box.confidence * 1000) / 10}%
+                      </text>
+                    </g>
+                  );
+                })}
+              </svg>
+            )}
+          </div>
+        ) : (
+          <div className="h-32 flex items-center justify-center text-rose-800 bg-rose-50 px-4 text-center">
+            {attempt.fileName}
+          </div>
+        )}
+
+        {/* Prominent Error Overlay Banner on the Photo Itself */}
+        <div className="bg-rose-700/95 text-white px-3 py-2 text-[11px] font-bold flex flex-wrap items-center justify-between gap-2">
+          <span>{overlayLabel}</span>
+          {attempt.inspectedAt && (
+            <span className="font-mono text-[10px] opacity-90">
+              {new Date(attempt.inspectedAt).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' })}
+            </span>
+          )}
+        </div>
+      </div>
+
+      <p className="text-[11px] text-rose-950 font-medium bg-white/80 border border-rose-200 rounded-lg p-2.5">
+        {attempt.rejectedReason}
+      </p>
+    </div>
   );
 }
 
@@ -511,19 +648,33 @@ export function HistoryPage() {
                       )}
                     </div>
                   </div>
-                ) : report.imageId ? (
-                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center gap-3">
-                    <EvidenceImage
-                      imageId={report.imageId}
-                      alt={`Reported road damage photo for ${report.reportId}`}
-                      className="w-24 h-18 object-cover rounded-lg border border-slate-200 shrink-0 bg-slate-100"
-                      fallbackText="Photo archived"
-                      fallbackClassName="w-24 h-18 rounded-lg bg-slate-100 border border-slate-200 shrink-0 flex items-center justify-center text-[10px] text-slate-500 text-center px-1"
-                    />
-                    <div className="text-xs text-slate-600 space-y-0.5">
-                      <span className="font-bold text-slate-900 block">Before-Repair Damage Photo</span>
-                      <span>Awaiting verified municipal repair &amp; after-repair photo via authority email.</span>
-                    </div>
+                ) : (report.imageId || report.rejectedResolution) ? (
+                  <div className="space-y-3">
+                    {report.imageId && (
+                      <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center gap-3">
+                        <EvidenceImage
+                          imageId={report.imageId}
+                          alt={`Reported road damage photo for ${report.reportId}`}
+                          className="w-24 h-18 object-cover rounded-lg border border-slate-200 shrink-0 bg-slate-100"
+                          fallbackText="Photo archived"
+                          fallbackClassName="w-24 h-18 rounded-lg bg-slate-100 border border-slate-200 shrink-0 flex items-center justify-center text-[10px] text-slate-500 text-center px-1"
+                        />
+                        <div className="text-xs text-slate-600 space-y-0.5">
+                          <span className="font-bold text-slate-900 block">Before-Repair Damage Photo</span>
+                          <span>
+                            {report.rejectedResolution
+                              ? 'Ticket remains open — latest authority repair photo failed automated verification below.'
+                              : 'Awaiting verified municipal repair & after-repair photo via authority email.'}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                    {report.rejectedResolution && (
+                      <RejectedEvidencePhoto
+                        attempt={report.rejectedResolution}
+                        reportId={report.reportId}
+                      />
+                    )}
                   </div>
                 ) : null}
 

@@ -65,6 +65,8 @@ export interface AnalysisMeta {
   model: string;
   schemaVersion: string;
   promptVersion: string;
+  imageWidth?: number;
+  imageHeight?: number;
 }
 
 // ─── Location ─────────────────────────────────────────────────────────────────
@@ -404,6 +406,20 @@ export interface ResolutionAuditEntry {
   notes?: string;
 }
 
+export interface RejectedResolutionAttempt {
+  imageId?: string;
+  fileName: string;
+  rejectedCode: string;
+  rejectedReason: string;
+  potholesDetected?: number;
+  confidence?: number;
+  width?: number;
+  height?: number;
+  boxes?: BoundingBox[];
+  distanceMeters?: number;
+  inspectedAt: string; // ISO-8601
+}
+
 // ─── Report History & Persistence ─────────────────────────────────────────────
 export interface ReportHistoryItem {
   reportId: string;
@@ -440,6 +456,7 @@ export interface ReportHistoryItem {
   submission?: SubmissionData | null;
   emailTrace?: EmailTraceData;
   resolution?: ResolutionEvidence;
+  rejectedResolution?: RejectedResolutionAttempt;
   resolutionAuditTrail?: ResolutionAuditEntry[];
 }
 
@@ -535,6 +552,7 @@ export interface ReportDetailResponse {
       approvedAt: string;
     };
     resolution?: ResolutionEvidence;
+    rejectedResolution?: RejectedResolutionAttempt;
     resolutionAuditTrail?: ResolutionAuditEntry[];
   };
   requestId: string;

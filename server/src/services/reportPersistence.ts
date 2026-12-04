@@ -381,6 +381,7 @@ export class MongoPersistenceService implements PersistenceService {
               }
             : undefined,
           resolution: doc.resolution?.afterPhoto ? doc.resolution : undefined,
+          rejectedResolution: doc.rejectedResolution?.rejectedCode ? doc.rejectedResolution : undefined,
           resolutionAuditTrail: doc.resolutionAuditTrail,
         };
       });
@@ -534,6 +535,7 @@ export class MongoPersistenceService implements PersistenceService {
             }
           : undefined,
         resolution: doc.resolution?.afterPhoto ? doc.resolution : undefined,
+        rejectedResolution: doc.rejectedResolution?.rejectedCode ? doc.rejectedResolution : undefined,
         resolutionAuditTrail: doc.resolutionAuditTrail,
       };
     } catch (err: unknown) {

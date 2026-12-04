@@ -300,10 +300,17 @@ describe('Inbound Email Attachment Resolution & Forwarding Safeguards', () => {
         description: 'Residual pothole detected.',
         reason: 'Pothole still open.',
         detection_count: 1,
-        boxes: [{ x1: 10, y1: 10, x2: 50, y2: 50, confidence: 0.72, className: 'pothole' }],
+        boxes: [{ x1: 10, y1: 10, x2: 50, y2: 50, confidence: 0.72, class: 'pothole' }],
         model_confidence: 0.72,
       },
-      meta: { provider: 'local-yolo', model: 'pothole_yolov8.pt', schemaVersion: '1.0', promptVersion: '1.0' },
+      meta: {
+        provider: 'local-yolo',
+        model: 'pothole_yolov8.pt',
+        schemaVersion: '1.0',
+        promptVersion: '1.0',
+        imageWidth: 640,
+        imageHeight: 480,
+      },
     });
 
     const resDamaged = await request(app)
@@ -315,6 +322,14 @@ describe('Inbound Email Attachment Resolution & Forwarding Safeguards', () => {
 
     expect(resDamaged.body.attachmentOutcome?.rejectedCode).toBe('RESIDUAL_DAMAGE_DETECTED');
     expect(docResidual.status).toBe('submitted_by_user');
+    expect(docResidual.rejectedResolution).toBeDefined();
+    expect(docResidual.rejectedResolution?.rejectedCode).toBe('RESIDUAL_DAMAGE_DETECTED');
+    expect(docResidual.rejectedResolution?.imageId).toMatch(/^IMG-/);
+    expect(docResidual.rejectedResolution?.potholesDetected).toBe(1);
+    expect(docResidual.rejectedResolution?.confidence).toBeCloseTo(0.72, 2);
+    expect(docResidual.rejectedResolution?.boxes).toHaveLength(1);
+    expect(docResidual.rejectedResolution?.width).toBe(640);
+    expect(docResidual.rejectedResolution?.height).toBe(480);
 
     // 3d. Citizen / public HTTP closure attempt -> 403 AUTHORITY_ONLY_CLOSURE
     const citizenPatch = await request(app)
