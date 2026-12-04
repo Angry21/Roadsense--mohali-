@@ -1,184 +1,151 @@
 # RoadSense – Mohali: Getting Started & Execution Guide
 
-A comprehensive guide for starting, running, and demonstrating the **RoadSense – Mohali** civic road reporting platform.
+A practical, up-to-date guide for launching, testing, and demonstrating the **RoadSense – Mohali** civic road reporting platform on Windows.
 
 ---
 
-## 1. Quick Architecture Overview
+## 1. Architecture Overview
 
-- **Frontend (`@roadsense/client`)**: React 18, Vite, Tailwind CSS, Leaflet mapping. Runs on `http://localhost:5173`.
-- **Backend (`@roadsense/server`)**: Node.js, Express, TypeScript, Mongoose. Runs on `http://localhost:4000`.
-- **Shared (`@roadsense/shared`)**: Shared validation schemas, dynamic complaint templates, and authority response formats.
-- **AI Vision Engine**: Local YOLOv8 inference (`server/models/pothole_yolov8.pt`) executed via Python in `.venv`.
-- **Database**: Live MongoDB Atlas cluster (`Cluster0`).
-- **Email Pipeline**: Dispatches complaints from `pangelenepangelene@gmail.com` to demo mailbox `onlydemo2112@gmail.com`, forwards citizen copies, and tracks official authority replies.
+- **Frontend (`@roadsense/client`)**: React 18, Vite, Tailwind CSS, Leaflet mapping (`http://localhost:5173`).
+- **Backend (`@roadsense/server`)**: Node.js, Express, TypeScript, Mongoose (`http://localhost:4000`).
+- **Shared (`@roadsense/shared`)**: Shared validation, EXIF GPS parser, complaint templates, and status state machine.
+- **AI Vision Engine**: Full-frame local YOLOv8 inference (`server/models/pothole_yolov8.pt`) executed via `.venv`.
+- **Database**: MongoDB Atlas cluster (`Cluster0`), with secrets strictly loaded from git-ignored `.env` / `server/.env`.
+- **Email & Accountable Closure Pipeline**: Dispatches complaints from `pangelenepangelene@gmail.com` to `onlydemo2112@gmail.com` (`DEMO AUTHORITY INBOX — TEST MODE`), forwards notifications, enforces 4-gate verified closure on authority after-repair photos, and purges citizen email PII upon closure.
 
 ---
 
 ## 2. Prerequisites Checklist
 
-Ensure the following are installed and configured:
-1. **Windows PowerShell** (or PowerShell Core).
-2. **Node.js**: v20+ or v22+.
-3. **Python Virtual Environment (`.venv`)**: Located in the project root (`d:\EXAMS\sem 7\Roadsense\.venv`) containing `torch` and `ultralytics`.
+1. **Windows PowerShell**
+2. **Node.js**: v20+ or v22+
+3. **Python Virtual Environment (`.venv`)**: Root `.venv` containing `torch`, `ultralytics`, and `pillow`.
 
 > [!IMPORTANT]
-> **Mandatory Command Rule**: Always activate the Python virtual environment in your PowerShell terminal before launching commands:
+> **Mandatory Command Rule:** Always activate `.venv` first in every PowerShell session:
 > ```powershell
+> cd "d:\EXAMS\sem 7\Roadsense"
 > . .\.venv\Scripts\Activate.ps1
 > ```
 
 ---
 
-## 3. How to Start the Application
+## 3. How to Start Everything
 
-### Single Command to Run Everything (Recommended)
+> [!WARNING]
+> **Do NOT use `npm run dev` directly on Windows!**
+> In `package.json`, `"dev"` uses `&`, which Windows `cmd.exe` executes sequentially — so it starts only the backend on port `4000` and blocks forever before launching the frontend on port `5173` (causing `ERR_CONNECTION_REFUSED` in your browser). Use one of the two methods below instead.
 
-Run this one command in Windows PowerShell to activate `.venv` and launch the **YOLOv8 Inference Microservice** (`http://127.0.0.1:5005`), **Backend API Server** (`http://localhost:4000`), and **Frontend Web App** (`http://localhost:5173`), then automatically open the app in your browser:
+### Option A — Single Command Launch (Recommended)
+
+Run this one command in Windows PowerShell to activate `.venv` and launch all 3 services (**YOLOv8 Engine `5005`**, **Backend API `4000`**, **Frontend `5173`**) in dedicated windows and open your browser:
 
 ```powershell
 cd "d:\EXAMS\sem 7\Roadsense"; . .\.venv\Scripts\Activate.ps1; .\run-roadsense.ps1
 ```
 
-*(Alternatively, double-click `start-roadsense.bat` in File Explorer — it invokes the same script with execution policy bypass enabled.)*
-
-> [!NOTE]
-> Avoid `npm run dev` on Windows: npm executes `"&"` via `cmd.exe` sequentially, which keeps the terminal blocked on the backend server and never launches the frontend or YOLO daemon. Always use the single command above (`.\run-roadsense.ps1`) or the separate terminal commands below.
+*(You can also double-click `start-roadsense.bat` in File Explorer. If you recently edited TypeScript code, run `npm run build` once before using `.\run-roadsense.ps1` because it launches the compiled server via `npm run start --workspace=server`.)*
 
 ---
 
-### Manual Start (Three Separate Terminals)
+### Option B — Live Dev Mode (Separate Terminals)
 
-If you prefer running each service manually in its own PowerShell window:
+If you want hot-reload during development, open separate PowerShell windows (each activating `.venv` first):
 
-#### Terminal 1 — Fast YOLOv8 Inference Engine
+#### Terminal 1 — Fast YOLOv8 Inference Engine (`http://127.0.0.1:5005`) — *Optional*
 ```powershell
-cd "d:\EXAMS\sem 7\Roadsense"
-. .\.venv\Scripts\Activate.ps1
-python server/src/services/ai/yolo_inference.py --serve --port 5005
+cd "d:\EXAMS\sem 7\Roadsense"; . .\.venv\Scripts\Activate.ps1; python server/src/services/ai/yolo_inference.py --serve --port 5005
 ```
 
-#### Terminal 2 — Backend API Server
+#### Terminal 2 — Backend API Server (`http://localhost:4000`)
 ```powershell
-cd "d:\EXAMS\sem 7\Roadsense"
-. .\.venv\Scripts\Activate.ps1
-npm run start --workspace=server
+cd "d:\EXAMS\sem 7\Roadsense"; . .\.venv\Scripts\Activate.ps1; npm run dev:server
 ```
-*(Or `npm run dev:server` during active backend development.)*
+*Expected output includes:*
+```text
+[RoadSense] Server running on http://localhost:4000
+[RoadSense DB] Connected to MongoDB
+```
 
-#### Terminal 3 — Frontend Web Client
+#### Terminal 3 — Frontend Web Client (`http://localhost:5173`)
 ```powershell
-cd "d:\EXAMS\sem 7\Roadsense"
-. .\.venv\Scripts\Activate.ps1
-npm run dev:client
+cd "d:\EXAMS\sem 7\Roadsense"; . .\.venv\Scripts\Activate.ps1; npm run dev:client
 ```
 *Expected output:*
 ```text
-  VITE v5.4.21  ready in ~400 ms
+  VITE v5.4.21  ready
 
   ➜  Local:   http://localhost:5173/
-  ➜  Network: use --host to expose
 ```
+
+Open **`http://localhost:5173`** (or **`http://localhost:5173/history`** for the Public Pothole Library).
 
 ---
 
 ## 4. End-to-End Demo Walkthrough
 
-Once both servers are running, open your browser to **`http://localhost:5173`**.
-
 ```mermaid
 flowchart LR
-    A["1. Capture / Upload Photo"] --> B["2. Local YOLOv8 AI Analysis"]
-    B --> C["3. Location & Mohali Boundary Check"]
-    C --> D["4. Civic Routing (MC / PWD)"]
-    D --> E["5. Dynamic Complaint Selection"]
-    E --> F["6. Send via pangelenepangelene@gmail.com"]
-    F --> G["7. History & Simulate Govt Reply"]
+    A["1. Capture Photo (/capture)"] --> B["2. Full-Frame YOLOv8 (/analysis)"]
+    B --> C["3. GPS & Mohali Boundary (/location)"]
+    C --> D["4. Civic Routing (/routing)"]
+    D --> E["5. Draft & Send Email (/complaint)"]
+    E --> F["6. Public Pothole Library (/history)"]
+    F --> G["7. 4-Gate Authority Closure & PII Purge"]
 ```
 
-### Step 1: Capture or Upload Evidence
-1. On the homepage, click **"Report Road Damage"** (or navigate to `/capture`).
-2. Upload any road damage photograph (e.g. sample image at `d:\EXAMS\sem 7\ph\our-national-pothole-is-here-v0-ws6aeb8ad9j11.webp` or any image of a pothole).
-3. The application validates image resolution and checks for embedded EXIF GPS tags. Click **"Analyze Image →"**.
+### Step 1–5: Submit a Report
+1. Click **Report a Problem** (`/capture`) and upload a Mohali road photo (sample photos are stored outside the repo in `D:\EXAMS\sem 7\photos\photos with exif\pothholes\`).
+2. Review full-frame YOLOv8 detection results on `/analysis` (uncropped image, detection count & confidence only).
+3. Confirm EXIF GPS or drop a pin within **SAS Nagar (Mohali)** on `/location`.
+4. Review the suggested channel (**Municipal Corporation SAS Nagar** or **Punjab PWD**) on `/routing`.
+5. Choose a grievance draft style on `/complaint`, optionally opt in for a private email copy (`Send me a copy`), and send via Gmail SMTP (`onlydemo2112@gmail.com` in demo mode).
 
-### Step 2: Real Local YOLOv8 AI Analysis
-1. Watch the local YOLOv8 neural network perform inference on your device.
-2. The detected potholes appear highlighted with confidence percentages (e.g. *92.4%*) and bounding boxes.
-3. Click **"Continue to Location →"**.
-
-### Step 3: Location Pin & Mohali Service Area Check
-1. If the photo had GPS, coordinates are pre-filled. Otherwise, click on the interactive map to drop a pin within **SAS Nagar (Mohali)**.
-2. The system verifies whether the coordinate falls within the Mohali municipal boundary polygon.
-3. Click **"Confirm Location →"**.
-
-### Step 4: Official Civic Routing
-1. The routing engine checks the municipal registry and assigns the responsible body:
-   - **Municipal Corporation SAS Nagar (Mohali)** (internal sectors)
-   - **Punjab Public Works Department (PWD)** (arterial/highways)
-2. Click **"Review Complaint Draft →"**.
-
-### Step 5: Dynamic Complaint Review & Format Selection
-1. Observe the **Evidence Summary Card** showing the photo thumbnail, road issue, location coordinates, and assigned authority.
-2. Notice the **Draft Style & Grievance Format** selector:
-   - Click **`🛡️ Standard`**: Balanced, respectful municipal grievance.
-   - Click **`⚠️ Urgent Safety`**: Highlights two-wheeler skid hazards, sudden swerving collisions, and rapid rain erosion.
-   - Click **`🏛️ Formal Petition`**: Administrative language requesting physical engineering verification by a Junior Engineer.
-   - Click **`🚗 Vehicle & Transit`**: Focuses on wheel rim bending, tire damage, and traffic bottlenecks.
-3. Click **`🎲 Shuffle Claims`** to permute formal salutations, claims, and prayers on the fly.
-4. Check **`[x] Send me a copy of this complaint`** and enter your email address.
-5. Notice the verified email route banner:
-   - **From:** `RoadSense Mohali <pangelenepangelene@gmail.com>`
-   - **To:** `onlydemo2112@gmail.com` (Demo Authority Inbox)
-6. Click **"Send Complaint →"**.
-
-### Step 6: Confirmation & Reference ID
-1. Your complaint is submitted with a canonical tracking reference:
-   `RS-MHL-YYYYMMDD-XXXXXX`.
-2. Click **"View My Reports"** (or open `/history`).
-
-### Step 7: Civic Audit Timeline & Simulate Government Reply
-1. Click **"Show details ▼"** on your submitted report.
-2. Observe the full audit trail:
-   - *Optical Detection (pothole_yolov8.pt)*
-   - *Authority Recipient (`onlydemo2112@gmail.com`)*
-   - *Thread Reference ID*
-3. Click **"📨 Simulate Government Reply"**:
-   - The system simulates an official reply from the municipal authority.
-   - If citizen copy was checked, RoadSense forwards an email notification stating:
-     `Official Government Response – RoadSense Update – RS-MHL-XXXXXXXX`
-     *"Dear Citizen, This is an official reply from the government authority regarding your RoadSense road damage report..."*
-   - The UI immediately badges the response with `DEMO RESPONSE / TEST MODE` for full transparency.
+### Step 6–7: Public Pothole Library (`/history`) & Strict 4-Gate Authority Closure
+1. Open **Public Library** (`/history`):
+   - All Mohali reports appear anonymously across devices (`0` citizen emails and `0` installation IDs exposed).
+   - Filter by area (`Sector 70`, `Phase 7`, `Airport Road PR-7`, or custom search) and status (`All`, `Open`, `Fixed / Resolved`).
+   - Citizens/public users **cannot** close a ticket from the UI (`PATCH /api/reports/:id`, `POST /api/reports/:id/resolution`, and `POST /api/reports/:id/verify-resolution` return `403 AUTHORITY_ONLY_CLOSURE`).
+2. Authority closure happens **only** when an inbound authority reply (`POST /api/email/sync-replies` or `/api/email/simulate-reply`) attaches an after-repair photo passing **all 4 server-side gates**:
+   - **SHA-256 Uniqueness:** Distinct from the original damage photo (`IDENTICAL_EVIDENCE_REJECTED` if reused).
+   - **Mandatory EXIF GPS:** Embedded EXIF GPS required (`AUTHORITY_EXIF_REQUIRED` if missing).
+   - **Strict 20m Proximity:** Within `20m` of the reported pothole (`AUTHORITY_LOCATION_MISMATCH` if `> 20m`).
+   - **Full-Frame YOLOv8 (`0` cavities):** Must show `0` potholes (`RESIDUAL_DAMAGE_DETECTED` if any cavities remain).
+3. Once verified:
+   - Status moves to `resolved` (`Fixed / Verified Resolved`) with **Before & After** photos shown side-by-side in the Public Pothole Library.
+   - Citizen notification + after-repair proof is dispatched privately, and `emailTrace.reporterEmail` / `reporterBcc` are **permanently purged** from MongoDB.
 
 ---
 
-## 5. Verification & Testing Commands
+## 5. Test, Lint, Typecheck & Build Commands
 
-To verify the entire monorepo before demonstrations:
+Run all automated quality gates with `.venv` activated:
 
 ```powershell
-# 1. Activate Environment
+cd "d:\EXAMS\sem 7\Roadsense"
 . .\.venv\Scripts\Activate.ps1
 
-# 2. Run All 31 Test Suites (196 Server tests + 102 Client tests = 298 passing)
-npm test
-
-# 3. Verify TypeScript Types Across Shared, Server, Client
+# 1. Typecheck (shared, server, client)
 npm run typecheck
 
-# 4. Verify ESLint Code Standards
+# 2. Lint (ESLint, 0 errors / 0 warnings)
 npm run lint
 
-# 5. Build Production Bundles
+# 3. Run all automated tests (32 suites: 202 server + 103 client = 305 tests)
+npm test
+
+# 4. Build production bundles (shared, server, client)
 npm run build
 ```
 
 ---
 
-## 6. Common Troubleshooting
+## 6. Troubleshooting Cheat-Sheet
 
 | Issue | Cause | Solution |
 | :--- | :--- | :--- |
-| `Activate.ps1 cannot be loaded` | PowerShell execution policy restricted | Run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` in your session. |
-| `Port 4000 already in use` | Previous server process still running | Run `Get-Process -Id (Get-NetTCPConnection -LocalPort 4000).OwningProcess \| Stop-Process -Force` in PowerShell. |
-| `MongoDB connection timeout` / `querySrv ENOTFOUND` | Atlas cluster unavailable/paused, DNS SRV blocked, or IP not whitelisted | Switch `MONGODB_URI=mongodb://localhost:27017/roadsense` (e.g. local Docker `mongo:8`) in `.env` and `server/.env`, or update `MONGODB_URI` to an active Atlas cluster with `0.0.0.0/0` whitelisted. |
-| `YOLO inference timeout` | Heavy CPU load on older hardware | Increase `AI_TIMEOUT_MS=30000` in `server/.env` if needed. |
+| `localhost:5173` says **Refused to Connect** | Running `npm run dev` on Windows only starts the backend (`&` waits sequentially in `cmd.exe`) | Start the frontend separately with `npm run dev:client`, or use `.\run-roadsense.ps1` |
+| **Database is temporarily unavailable (`503`)** | Stale backend process started before `.env` / Atlas came online | Stop port `4000` and restart `npm run dev:server` (or `.\run-roadsense.ps1`) |
+| `Activate.ps1 cannot be loaded` | PowerShell execution policy restriction | Run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` |
+| `Port 4000` or `5173` already in use | Background Node process still running | Stop it: `Get-Process -Id (Get-NetTCPConnection -LocalPort 4000).OwningProcess \| Stop-Process -Force` |
+| `MongoDB connection timeout` / `querySrv ENOTFOUND` | Atlas paused, offline, or DNS SRV blocked | Resume MongoDB Atlas Cluster0 / check internet and `.env` + `server/.env` |
