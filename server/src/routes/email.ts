@@ -26,6 +26,7 @@ import {
   getAuthorityRecipient,
   type EmailAttachment,
   type MatchedReply,
+  type SyncRepliesResult,
 } from '../services/email/index.js';
 import {
   getDynamicAuthorityResponse,
@@ -312,29 +313,55 @@ interface InboundAttachmentOutcome {
   rejectedReason?: string;
 }
 
+function isPlaceholderEmail(email: string): boolean {
+  const lower = email.trim().toLowerCase();
+  return lower === 'citizen.reporter@example.com' || lower.endsWith('@example.com');
+}
+
+function resolveRealReporterEmail(doc: IReportDocument): string | null {
+  if (doc.emailTrace?.sendReporterCopy === false) {
+    return null;
+  }
+  const candidate = (doc.emailTrace?.reporterEmail || doc.emailTrace?.reporterBcc || '').trim();
+  if (!candidate || !candidate.includes('@') || isPlaceholderEmail(candidate)) {
+    return null;
+  }
+  return candidate;
+}
+
 /**
  * Shared handler for a matched inbound authority reply (used by both /sync-replies and /simulate-reply).
+ * - Deduplicates via `emailTrace.processedMessageIds` so IMAP messages are never applied twice.
  * - Updates emailTrace with received authority reply metadata.
  * - If an image attachment is present, runs strict 4-gate authority verification
  *   (`ingestAuthorityEmailResolution`: unique SHA-256, mandatory EXIF GPS, <= 20m proximity,
  *   full-frame YOLOv8 0 detections). Only transitions directly to `resolved` when all 4 pass.
  * - On rejection, preserves current open status and records immutable audit entry.
- * - Forwards response + optional after-repair photo + optical/rejection summary to reporter.
+ * - Forwards response + optional after-repair photo + optical/rejection summary strictly to the
+ *   actual reporter email stored at submission (silently skipped if reporter opted out).
  * - Upon confirmed `resolved` closure and notification dispatch, purges citizen email PII
  *   (`reporterEmail`, `reporterBcc`) from MongoDB.
  */
-async function processMatchedAuthorityReply(params: {
+export async function processMatchedAuthorityReply(params: {
   doc: IReportDocument;
   match: MatchedReply;
-  fallbackCitizenEmail?: string;
   alwaysRecordDemoNotification?: boolean;
 }): Promise<{
   doc: IReportDocument;
   forwardedToCitizen: boolean;
   attachmentOutcome?: InboundAttachmentOutcome;
+  skippedDuplicate?: boolean;
 }> {
-  const { match, fallbackCitizenEmail, alwaysRecordDemoNotification = false } = params;
+  const { match, alwaysRecordDemoNotification = false } = params;
   let doc = params.doc;
+
+  if (
+    match.messageId &&
+    (doc.emailTrace?.processedMessageIds?.includes(match.messageId) ||
+      doc.emailTrace?.authorityResponse?.messageId === match.messageId)
+  ) {
+    return { doc, forwardedToCitizen: false, skippedDuplicate: true };
+  }
 
   if (!doc.emailTrace) {
     doc.emailTrace = {
@@ -350,6 +377,23 @@ async function processMatchedAuthorityReply(params: {
     receivedAt: new Date(match.receivedAt),
     messageId: match.messageId,
   };
+  if (!doc.emailTrace.processedMessageIds) {
+    doc.emailTrace.processedMessageIds = [];
+  }
+  if (match.messageId && !doc.emailTrace.processedMessageIds.includes(match.messageId)) {
+    doc.emailTrace.processedMessageIds.push(match.messageId);
+  }
+  if (!doc.emailTrace.inboundReplies) {
+    doc.emailTrace.inboundReplies = [];
+  }
+  doc.emailTrace.inboundReplies.push({
+    messageId: match.messageId,
+    sender: match.sender,
+    subject: match.subject,
+    body: match.body,
+    receivedAt: new Date(match.receivedAt),
+    hasAttachment: Boolean(match.attachments?.length),
+  });
   await doc.save();
 
   let attachmentOutcome: InboundAttachmentOutcome | undefined;
@@ -434,10 +478,7 @@ async function processMatchedAuthorityReply(params: {
   }
 
   let forwardedToCitizen = false;
-  const targetCitizenEmail =
-    doc.emailTrace?.reporterEmail ||
-    fallbackCitizenEmail ||
-    (doc.submission as any)?.reporterEmail;
+  const targetCitizenEmail = resolveRealReporterEmail(doc);
 
   if (targetCitizenEmail) {
     const authorityName = doc.routing?.authorityName || 'Municipal Authority SAS Nagar';
@@ -515,39 +556,73 @@ async function processMatchedAuthorityReply(params: {
   return { doc, forwardedToCitizen, attachmentOutcome };
 }
 
+let activeSyncPromise: Promise<{
+  matchedCount: number;
+  unmatchedCount: number;
+  updatedReports: string[];
+  attachmentResults: Array<{ reportId: string; outcome: InboundAttachmentOutcome }>;
+  unmatchedEmails: SyncRepliesResult['unmatchedEmails'];
+}> | null = null;
+
+/**
+ * Synchronize inbound replies from the configured email provider (Gmail IMAP or Demo)
+ * and run 4-gate closure + reporter forwarding on each newly matched message.
+ */
+export async function syncAndProcessReplies() {
+  if (activeSyncPromise) {
+    return activeSyncPromise;
+  }
+
+  activeSyncPromise = (async () => {
+    try {
+      const emailProvider = getEmailProvider();
+      const syncResult = await emailProvider.syncReplies();
+
+      const updatedReports: string[] = [];
+      const attachmentResults: Array<{ reportId: string; outcome: InboundAttachmentOutcome }> = [];
+
+      for (const match of syncResult.matchedReplies) {
+        const doc = await ReportModel.findOne({ reportId: match.reportId });
+        if (doc) {
+          const result = await processMatchedAuthorityReply({ doc, match });
+          if (!result.skippedDuplicate) {
+            updatedReports.push(result.doc.reportId);
+            if (result.attachmentOutcome) {
+              attachmentResults.push({
+                reportId: result.doc.reportId,
+                outcome: result.attachmentOutcome,
+              });
+            }
+          }
+        }
+      }
+
+      return {
+        matchedCount: syncResult.matchedReplies.length,
+        unmatchedCount: syncResult.unmatchedEmails.length,
+        updatedReports,
+        attachmentResults,
+        unmatchedEmails: syncResult.unmatchedEmails,
+      };
+    } finally {
+      activeSyncPromise = null;
+    }
+  })();
+
+  return activeSyncPromise;
+}
+
 /**
  * POST /api/email/sync-replies
  * Synchronize and match incoming replies against sent reports (Phase 15).
  */
 router.post('/sync-replies', async (_req: Request, res: Response, next: NextFunction) => {
   try {
-    const emailProvider = getEmailProvider();
-    const syncResult = await emailProvider.syncReplies();
-
-    const updatedReports: string[] = [];
-    const attachmentResults: Array<{ reportId: string; outcome: InboundAttachmentOutcome }> = [];
-
-    for (const match of syncResult.matchedReplies) {
-      const doc = await ReportModel.findOne({ reportId: match.reportId });
-      if (doc) {
-        const result = await processMatchedAuthorityReply({ doc, match });
-        updatedReports.push(result.doc.reportId);
-        if (result.attachmentOutcome) {
-          attachmentResults.push({
-            reportId: result.doc.reportId,
-            outcome: result.attachmentOutcome,
-          });
-        }
-      }
-    }
+    const result = await syncAndProcessReplies();
 
     res.status(200).json({
       ok: true,
-      matchedCount: syncResult.matchedReplies.length,
-      unmatchedCount: syncResult.unmatchedEmails.length,
-      updatedReports,
-      attachmentResults,
-      unmatchedEmails: syncResult.unmatchedEmails,
+      ...result,
     });
   } catch (err) {
     next(err);
@@ -556,24 +631,24 @@ router.post('/sync-replies', async (_req: Request, res: Response, next: NextFunc
 
 /**
  * POST /api/email/simulate-reply
- * Demo helper to simulate an incoming authority reply (with optional after-repair photo attachment)
- * for a specific report (Phase 15, 16 & 20). Clearly marked as Demo Authority Response.
+ * Offline/backup testing helper for authority replies.
+ * Requires explicit `from` and `body` (or explicit `formatId`) and never fabricates citizen emails.
  */
 router.post(
   '/simulate-reply',
   replyUpload.any(),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const {
-        reportId,
-        body,
-        subject,
-        formatId,
-        from = 'Demo Authority Inbox <onlydemo2112@gmail.com>',
-      } = req.body || {};
+      const { reportId, body, subject, formatId, from } = req.body || {};
 
       if (!reportId) {
         return next(createAppError('reportId is required to simulate a reply.', 400, 'BAD_REQUEST'));
+      }
+
+      if (typeof from !== 'string' || from.trim().length === 0) {
+        return next(
+          createAppError('Explicit sender address (`from`) is required.', 400, 'BAD_REQUEST')
+        );
       }
 
       const doc = await ReportModel.findOne({ reportId });
@@ -586,7 +661,21 @@ router.post(
       const replySubject = subject || `Re: Road Damage Complaint – ${doc.reportId}`;
 
       const resolvedBody =
-        body || getDynamicAuthorityResponse(doc.reportId, formatId, authorityName).body;
+        typeof body === 'string' && body.trim().length > 0
+          ? body.trim()
+          : typeof formatId === 'string' && formatId.trim().length > 0
+            ? getDynamicAuthorityResponse(doc.reportId, formatId.trim(), authorityName).body
+            : '';
+
+      if (!resolvedBody) {
+        return next(
+          createAppError(
+            'Explicit reply `body` (or explicit `formatId`) is required.',
+            400,
+            'BAD_REQUEST'
+          )
+        );
+      }
 
       // Resolve optional attachment from multipart file or JSON base64 payload
       const attachments: EmailAttachment[] = [];
@@ -611,8 +700,8 @@ router.post(
       }
 
       demoProvider.enqueueIncomingReply({
-        from,
-        to: 'onlydemo2112@gmail.com',
+        from: from.trim(),
+        to: config.gmailUser || 'onlydemo2112@gmail.com',
         subject: replySubject,
         body: resolvedBody,
         threadId: doc.emailThreadId,
@@ -630,7 +719,6 @@ router.post(
           const outcome = await processMatchedAuthorityReply({
             doc: latestDoc,
             match,
-            fallbackCitizenEmail: req.body?.citizenEmail,
             alwaysRecordDemoNotification: true,
           });
           latestDoc = outcome.doc;

@@ -67,7 +67,7 @@ describe('Inbound Email Attachment Resolution & Forwarding Safeguards', () => {
     ]);
 
     const reportId = generateReportId();
-    const citizenEmail = 'resident.mohali@example.com';
+    const citizenEmail = 'resident.mohali@roadsense.test';
 
     const mockDoc: any = {
       reportId,
@@ -127,6 +127,7 @@ describe('Inbound Email Attachment Resolution & Forwarding Safeguards', () => {
     const res = await request(app)
       .post('/api/email/simulate-reply')
       .field('reportId', reportId)
+      .field('from', 'onlydemo2112@gmail.com')
       .field('body', 'Patching completed at Sector 70 intersection. Attached after-repair photo.')
       .attach('attachment', afterRepairBytes, {
         filename: 'after_repair_sector70.jpg',
@@ -170,7 +171,7 @@ describe('Inbound Email Attachment Resolution & Forwarding Safeguards', () => {
     const beforeBytes = Buffer.from('IDENTICAL-BEFORE-PHOTO-BYTES-SHOULD-BE-REJECTED');
     const beforeSha = crypto.createHash('sha256').update(beforeBytes).digest('hex');
     const reportId = generateReportId();
-    const citizenEmail = 'citizen.antifraud@example.com';
+    const citizenEmail = 'citizen.antifraud@roadsense.test';
 
     const mockDoc: any = {
       reportId,
@@ -199,6 +200,7 @@ describe('Inbound Email Attachment Resolution & Forwarding Safeguards', () => {
     const res = await request(app)
       .post('/api/email/simulate-reply')
       .field('reportId', reportId)
+      .field('from', 'onlydemo2112@gmail.com')
       .field('body', 'Attaching repair photo.')
       .attach('attachment', beforeBytes, {
         filename: 'reused_before_photo.jpg',
@@ -244,7 +246,7 @@ describe('Inbound Email Attachment Resolution & Forwarding Safeguards', () => {
         type: 'Point',
         coordinates: [76.7179, 30.7046],
       },
-      emailTrace: { status: 'EMAIL_SENT', reporterEmail: 'keep.open@example.com', sendReporterCopy: true },
+      emailTrace: { status: 'EMAIL_SENT', reporterEmail: 'keep.open@roadsense.test', sendReporterCopy: true },
       resolutionAuditTrail: [],
       save: vi.fn().mockResolvedValue(true),
     });
@@ -256,12 +258,13 @@ describe('Inbound Email Attachment Resolution & Forwarding Safeguards', () => {
     const noExifRes = await request(app)
       .post('/api/email/simulate-reply')
       .field('reportId', reportId)
+      .field('from', 'onlydemo2112@gmail.com')
       .field('body', 'Attached repair photo without EXIF.')
       .attach('attachment', noExifBytes, { filename: 'no_exif.jpg', contentType: 'image/jpeg' });
 
     expect(noExifRes.body.attachmentOutcome?.rejectedCode).toBe('AUTHORITY_EXIF_REQUIRED');
     expect(docNoExif.status).toBe('submitted_by_user');
-    expect(docNoExif.emailTrace.reporterEmail).toBe('keep.open@example.com');
+    expect(docNoExif.emailTrace.reporterEmail).toBe('keep.open@roadsense.test');
 
     // 3b. EXIF GPS > 20m (~155m away) -> AUTHORITY_LOCATION_MISMATCH
     const docFar: any = makeMockDoc();
@@ -273,6 +276,7 @@ describe('Inbound Email Attachment Resolution & Forwarding Safeguards', () => {
     const farRes = await request(app)
       .post('/api/email/simulate-reply')
       .field('reportId', reportId)
+      .field('from', 'onlydemo2112@gmail.com')
       .field('body', 'Photo from another street.')
       .attach('attachment', farBytes, { filename: 'far_road.jpg', contentType: 'image/jpeg' });
 
@@ -305,6 +309,7 @@ describe('Inbound Email Attachment Resolution & Forwarding Safeguards', () => {
     const resDamaged = await request(app)
       .post('/api/email/simulate-reply')
       .field('reportId', reportId)
+      .field('from', 'onlydemo2112@gmail.com')
       .field('body', 'Repair done.')
       .attach('attachment', damagedAfterBytes, { filename: 'still_broken.jpg', contentType: 'image/jpeg' });
 
@@ -353,7 +358,7 @@ describe('Inbound Email Attachment Resolution & Forwarding Safeguards', () => {
 
   it('5. regression: forwards citizen notification via active gmail-provider in POST /api/email/simulate-reply', async () => {
     const reportId = generateReportId();
-    const citizenEmail = 'citizen.gmail.test@example.com';
+    const citizenEmail = 'citizen.gmail.test@roadsense.test';
 
     const mockDoc: any = {
       reportId,
@@ -386,6 +391,7 @@ describe('Inbound Email Attachment Resolution & Forwarding Safeguards', () => {
       .post('/api/email/simulate-reply')
       .send({
         reportId,
+        from: 'onlydemo2112@gmail.com',
         body: 'Engineering inspection scheduled within 48 hours.',
       });
 

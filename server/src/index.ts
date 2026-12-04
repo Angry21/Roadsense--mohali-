@@ -10,8 +10,8 @@ import { healthRouter } from './routes/health.js';
 import { analyzeRouter } from './routes/analyze.js';
 import { routeRouter } from './routes/route.js';
 import { reportsRouter } from './routes/reports.js';
-import { emailRouter } from './routes/email.js';
-import { connectDB } from './db/connection.js';
+import { emailRouter, syncAndProcessReplies } from './routes/email.js';
+import { connectDB, isDBConnected } from './db/connection.js';
 import { getImageBuffer, getImageById } from './services/imageStorage.js';
 import { createAppError } from './middleware/errorHandler.js';
 
@@ -94,6 +94,24 @@ if (require.main === module) {
     // Connect to MongoDB if configured
     try {
       await connectDB();
+      if (
+        config.nodeEnv !== 'test' &&
+        config.emailProvider === 'gmail' &&
+        config.gmailUser &&
+        config.gmailAppPassword &&
+        isDBConnected()
+      ) {
+        const pollIntervalMs = 60_000;
+        console.log(
+          `[RoadSense Email] Starting background Gmail IMAP reply poller (every ${pollIntervalMs / 1000}s)`
+        );
+        const pollTimer = setInterval(() => {
+          void syncAndProcessReplies().catch((err) => {
+            console.warn('[RoadSense Email] Background IMAP sync warning:', (err as Error)?.message);
+          });
+        }, pollIntervalMs);
+        pollTimer.unref();
+      }
     } catch {
       console.warn('[RoadSense DB] Continuing without database connection; persistence requests will fail-closed.');
     }

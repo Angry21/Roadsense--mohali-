@@ -133,6 +133,15 @@ export interface IReportDocument extends Document {
       receivedAt: Date;
       messageId: string;
     };
+    processedMessageIds?: string[];
+    inboundReplies?: Array<{
+      messageId: string;
+      sender: string;
+      subject: string;
+      body: string;
+      receivedAt: Date;
+      hasAttachment?: boolean;
+    }>;
   };
   civicIntelligence?: CivicIntelligenceRecord;
   citizenObservations?: CitizenObservations;
@@ -378,6 +387,17 @@ const reportSchema = new Schema<IReportDocument>(
         receivedAt: { type: Date },
         messageId: { type: String },
       },
+      processedMessageIds: [{ type: String }],
+      inboundReplies: [
+        {
+          messageId: { type: String },
+          sender: { type: String },
+          subject: { type: String },
+          body: { type: String },
+          receivedAt: { type: Date },
+          hasAttachment: { type: Boolean, default: false },
+        },
+      ],
     },
     civicIntelligence: {
       type: Schema.Types.Mixed,

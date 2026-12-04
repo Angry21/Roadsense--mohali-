@@ -387,7 +387,7 @@ describe('RoadSense Data Integrity & Email Automation Verification (Phase 22)', 
     const demoProvider = getDemoEmailProvider();
     demoProvider.clear();
     const targetReportId = generateReportId();
-    const citizenEmail = 'citizen.reporter@example.com';
+    const citizenEmail = 'actual.resident@mohali-civic.org';
 
     // Mock DB doc
     const mockDoc = {
@@ -408,6 +408,7 @@ describe('RoadSense Data Integrity & Email Automation Verification (Phase 22)', 
       .post('/api/email/simulate-reply')
       .send({
         reportId: targetReportId,
+        from: 'onlydemo2112@gmail.com',
         body: 'Your complaint has been received for demonstration purposes. The reported road location has been noted for review.',
       });
 

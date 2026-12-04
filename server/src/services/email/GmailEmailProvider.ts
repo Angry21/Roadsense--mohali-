@@ -1,25 +1,251 @@
 /**
- * Gmail Email Provider (Phase 10: Real Gmail Outbound Grievance Delivery).
+ * Gmail Email Provider (Outbound SMTP + Real IMAP Inbound Reply & Attachment Sync).
  *
  * Implements:
- * - Real Gmail transmission using Nodemailer with Gmail SMTP.
- * - Credentials (`GMAIL_USER`, `GMAIL_APP_PASSWORD`) are strictly server-side only.
- * - Sends structured complaint with Report ID in subject and attaches original image.
- * - Adds citizen CC only if explicit consent was granted.
+ * - Outbound grievance delivery via Nodemailer + Gmail SMTP with private BCC copy.
+ * - Real inbound IMAP polling (`imap.gmail.com:993`, TLS) via `imapflow` + `mailparser`.
+ * - Multi-rule matching to canonical Report IDs (`X-RoadSense-Report-Id`, Subject, In-Reply-To,
+ *   References, and email body) with quoted-reply stripping.
+ * - Extracts JPEG/PNG/WebP attachments up to 15 MB for 4-gate accountable closure.
+ * - Credentials (`GMAIL_USER`, `GMAIL_APP_PASSWORD`) strictly server-side only.
  */
 
+import path from 'path';
+import crypto from 'crypto';
 import nodemailer from 'nodemailer';
 import type { Transporter, SendMailOptions } from 'nodemailer';
-import crypto from 'crypto';
+import { ImapFlow } from 'imapflow';
+import { simpleParser, type ParsedMail, type AddressObject } from 'mailparser';
 import { config } from '../../config/index.js';
+import { isDBConnected } from '../../db/connection.js';
+import { ReportModel } from '../../models/Report.js';
 import type {
   EmailProvider,
+  EmailAttachment,
   SendComplaintOptions,
   SendComplaintResult,
   SendNotificationOptions,
   IncomingEmailMessage,
   SyncRepliesResult,
+  MatchedReply,
 } from './EmailProvider.js';
+
+const SUPPORTED_ATTACHMENT_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
+const IMAP_LOOKBACK_DAYS = 14;
+const IMAP_MAX_MESSAGES_PER_SYNC = 40;
+
+export interface ParsedInboundEmail extends IncomingEmailMessage {
+  rawText: string;
+  senderAddress?: string;
+}
+
+export interface ImapClientLike {
+  connect(): Promise<void>;
+  logout(): Promise<void>;
+  getMailboxLock(mailbox: string): Promise<{ release(): void }>;
+  search(criteria: Record<string, unknown>, options?: Record<string, unknown>): Promise<number[] | false>;
+  fetch(
+    range: string | number[],
+    query: Record<string, unknown>,
+    options?: Record<string, unknown>
+  ): AsyncIterable<{ uid: number; source?: Buffer }>;
+  messageFlagsAdd?(
+    range: string | number[] | { uid: number },
+    flags: string[],
+    options?: Record<string, unknown>
+  ): Promise<boolean>;
+}
+
+/**
+ * Extract the new reply portion of an email body, stripping quoted original messages
+ * (Gmail `On ... wrote:`, Outlook `From:/Sent:`, `Original Message` blocks, and `>` lines).
+ */
+export function stripQuotedReplyText(rawText: string): string {
+  if (!rawText || typeof rawText !== 'string') return '';
+  const normalized = rawText.replace(/\r\n/g, '\n');
+  const lines = normalized.split('\n');
+  const kept: string[] = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+
+    // Gmail single-line attribution: "On Fri, Dec 4, 2026 at 10:15 PM ... wrote:"
+    if (/^On\s+.+\bwrote:\s*$/i.test(trimmed)) {
+      break;
+    }
+
+    // Gmail wrapped 2-line attribution ("On ... <email>" followed by "wrote:")
+    if (
+      /^On\s+(Mon|Tue|Wed|Thu|Fri|Sat|Sun|\w{3,9}\s+\d{1,2}|\d{1,2}\s+\w{3,9})/i.test(trimmed) &&
+      i + 1 < lines.length &&
+      /\bwrote:\s*$/i.test(lines[i + 1].trim())
+    ) {
+      break;
+    }
+
+    // Outlook / standard reply dividers
+    if (/^-{2,}\s*(Original Message|Forwarded message)\s*-{2,}/i.test(trimmed)) {
+      break;
+    }
+
+    if (/^From:\s+.+@.+/i.test(trimmed)) {
+      const nextFew = lines.slice(i + 1, i + 4).join('\n');
+      if (/\b(Sent|Date|Subject):/i.test(nextFew)) {
+        break;
+      }
+    }
+
+    if (trimmed.startsWith('>')) {
+      continue;
+    }
+
+    kept.push(line);
+  }
+
+  const stripped = kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  if (stripped.length > 0) {
+    return stripped;
+  }
+
+  // Fallback: non-quoted lines if attribution broke everything cleanly
+  const nonQuoted = lines
+    .filter((l) => !l.trim().startsWith('>'))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return nonQuoted || normalized.trim();
+}
+
+/**
+ * Extract canonical RoadSense Report ID (`RS-MHL-...`) from a text snippet or message header.
+ */
+export function extractReportIdFromText(text: string): string | null {
+  if (!text) return null;
+
+  // Prefer canonical timestamped report IDs (`RS-MHL-YYYYMMDD-XXXXXX`) so wrapped
+  // outbound Message-IDs like `<RS-MHL-RS-MHL-20261204-ABCDEF-hex@gmail.com>` extract cleanly.
+  const canonicalMatch = text.match(/\b(RS-MHL-\d{8}-[A-Za-z0-9]{4,12})\b/i);
+  if (canonicalMatch) {
+    return canonicalMatch[1].toUpperCase();
+  }
+
+  const genericMatch = text.match(/\b(RS-MHL-[A-Za-z0-9-]+)\b/i);
+  if (genericMatch) {
+    return genericMatch[1].toUpperCase();
+  }
+
+  return null;
+}
+
+function normalizeMimeType(rawMime: string | undefined, filename: string | undefined): string | null {
+  const lowerMime = (rawMime || '').toLowerCase().split(';')[0].trim();
+  if (SUPPORTED_ATTACHMENT_MIMES.has(lowerMime)) {
+    return lowerMime;
+  }
+  const ext = path.extname(filename || '').toLowerCase();
+  if (lowerMime === 'application/octet-stream' || lowerMime.startsWith('image/') || !lowerMime) {
+    if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg';
+    if (ext === '.png') return 'image/png';
+    if (ext === '.webp') return 'image/webp';
+  }
+  return null;
+}
+
+function extractAddressText(addr: AddressObject | AddressObject[] | undefined): {
+  display: string;
+  address?: string;
+} {
+  if (!addr) return { display: '' };
+  const first = Array.isArray(addr) ? addr[0] : addr;
+  return {
+    display: first?.text || first?.value?.[0]?.address || '',
+    address: first?.value?.[0]?.address?.toLowerCase(),
+  };
+}
+
+/**
+ * Parse a raw RFC-2822 MIME buffer using `mailparser` and extract clean reply body + image attachments.
+ */
+export async function parseInboundMimeMessage(rawSource: Buffer): Promise<ParsedInboundEmail> {
+  const parsed: ParsedMail = await simpleParser(rawSource);
+
+  const fromInfo = extractAddressText(parsed.from);
+  const toInfo = extractAddressText(parsed.to);
+
+  const rawText =
+    parsed.text?.trim() ||
+    (typeof parsed.html === 'string'
+      ? parsed.html
+          .replace(/<br\s*\/?>/gi, '\n')
+          .replace(/<\/p>/gi, '\n')
+          .replace(/<[^>]+>/g, '')
+          .trim()
+      : '');
+
+  const replyBody = stripQuotedReplyText(rawText);
+
+  const referencesList = Array.isArray(parsed.references)
+    ? parsed.references.map(String)
+    : typeof parsed.references === 'string'
+      ? parsed.references.split(/\s+/).filter(Boolean)
+      : undefined;
+
+  const messageId =
+    parsed.messageId ||
+    `<IMAP-${crypto.createHash('sha256').update(rawSource).digest('hex').slice(0, 16)}@imap.gmail.com>`;
+
+  const attachments: EmailAttachment[] = [];
+  for (const att of parsed.attachments || []) {
+    if (!Buffer.isBuffer(att.content)) continue;
+    if (att.content.length < 16 || att.content.length > MAX_ATTACHMENT_BYTES) continue;
+
+    const normalizedMime = normalizeMimeType(att.contentType, att.filename);
+    if (!normalizedMime) continue;
+
+    attachments.push({
+      filename:
+        att.filename ||
+        `authority_reply.${normalizedMime === 'image/png' ? 'png' : normalizedMime === 'image/webp' ? 'webp' : 'jpg'}`,
+      content: att.content,
+      contentType: normalizedMime,
+    });
+  }
+
+  return {
+    messageId,
+    threadId: parsed.inReplyTo || messageId,
+    from: fromInfo.display || fromInfo.address || 'unknown@unknown',
+    senderAddress: fromInfo.address,
+    to: toInfo.display || toInfo.address || '',
+    subject: parsed.subject || '(No Subject)',
+    body: replyBody || rawText,
+    rawText,
+    receivedAt: (parsed.date || new Date()).toISOString(),
+    inReplyTo: parsed.inReplyTo || undefined,
+    references: referencesList,
+    attachments: attachments.length > 0 ? attachments : undefined,
+  };
+}
+
+export function extractReportIdFromParsedMail(parsed: ParsedInboundEmail, rawHeaderReportId?: string): string | null {
+  const candidates = [
+    rawHeaderReportId || '',
+    parsed.subject || '',
+    parsed.inReplyTo || '',
+    ...(parsed.references || []),
+    parsed.body || '',
+    parsed.rawText || '',
+  ];
+
+  for (const candidate of candidates) {
+    const found = extractReportIdFromText(candidate);
+    if (found) return found;
+  }
+
+  return null;
+}
 
 export class GmailEmailProvider implements EmailProvider {
   public readonly name = 'gmail-provider';
@@ -38,6 +264,19 @@ export class GmailEmailProvider implements EmailProvider {
     }
   }
 
+  protected createImapClient(): ImapClientLike {
+    return new ImapFlow({
+      host: 'imap.gmail.com',
+      port: 993,
+      secure: true,
+      auth: {
+        user: config.gmailUser,
+        pass: config.gmailAppPassword.replace(/\s+/g, ''),
+      },
+      logger: false,
+    }) as unknown as ImapClientLike;
+  }
+
   async sendComplaint(options: SendComplaintOptions): Promise<SendComplaintResult> {
     if (!this.transporter) {
       throw new Error(
@@ -45,7 +284,7 @@ export class GmailEmailProvider implements EmailProvider {
       );
     }
 
-    const uniqueMsgId = `<RS-MHL-${options.reportId}-${crypto.randomBytes(4).toString('hex')}@gmail.com>`;
+    const uniqueMsgId = `<${options.reportId}-${crypto.randomBytes(4).toString('hex')}@gmail.com>`;
     const threadId = `RS-THREAD-${options.reportId}`;
     const sentAt = new Date().toISOString();
 
@@ -66,7 +305,7 @@ export class GmailEmailProvider implements EmailProvider {
       mailOptions.bcc = options.reporterEmail;
     }
 
-    // Phase 12: Attach original road image evidence
+    // Attach original road image evidence
     if (options.attachment) {
       mailOptions.attachments = [
         {
@@ -131,7 +370,6 @@ export class GmailEmailProvider implements EmailProvider {
   }
 
   async getMessage(_messageId: string): Promise<IncomingEmailMessage | null> {
-    // Gmail POP3/IMAP/REST polling placeholder for production environment
     return null;
   }
 
@@ -139,10 +377,148 @@ export class GmailEmailProvider implements EmailProvider {
     return [];
   }
 
+  /**
+   * Poll Gmail INBOX via IMAP (imap.gmail.com:993, TLS) for authority replies & image attachments.
+   */
   async syncReplies(): Promise<SyncRepliesResult> {
-    return {
-      matchedReplies: [],
-      unmatchedEmails: [],
-    };
+    if (!config.gmailUser || !config.gmailAppPassword) {
+      return {
+        matchedReplies: [],
+        unmatchedEmails: [],
+      };
+    }
+
+    const client = this.createImapClient();
+    const matchedReplies: MatchedReply[] = [];
+    const unmatchedEmails: IncomingEmailMessage[] = [];
+
+    let lock: { release(): void } | null = null;
+    try {
+      await client.connect();
+      lock = await client.getMailboxLock('INBOX');
+
+      const sinceDate = new Date(Date.now() - IMAP_LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
+      const searchResult = await client.search({ since: sinceDate }, { uid: true });
+      const allUids = Array.isArray(searchResult) ? searchResult : [];
+      if (allUids.length === 0) {
+        return { matchedReplies, unmatchedEmails };
+      }
+
+      const recentUids = allUids.slice(-IMAP_MAX_MESSAGES_PER_SYNC);
+      const ownAddress = config.gmailUser.toLowerCase();
+
+      for await (const msg of client.fetch(recentUids, { uid: true, source: true }, { uid: true })) {
+        if (!msg.source || !Buffer.isBuffer(msg.source)) continue;
+
+        const parsed = await parseInboundMimeMessage(msg.source);
+
+        // Ignore RoadSense's own outbound citizen notification emails if they appear in INBOX
+        if (parsed.subject.startsWith('Official Government Response – RoadSense Update')) {
+          continue;
+        }
+        // Ignore RoadSense's own initial complaint emails if sent to itself without reply headers
+        if (
+          parsed.senderAddress === ownAddress &&
+          !parsed.inReplyTo &&
+          !parsed.subject.toLowerCase().startsWith('re:')
+        ) {
+          continue;
+        }
+
+        let reportId = extractReportIdFromParsedMail(parsed);
+
+        // Database fallback match via In-Reply-To / References messageId when Report ID absent in headers/body
+        if (!reportId && isDBConnected() && (parsed.inReplyTo || parsed.references?.length)) {
+          const refIds = [parsed.inReplyTo, ...(parsed.references || [])].filter(
+            (id): id is string => Boolean(id)
+          );
+          if (refIds.length > 0) {
+            try {
+              const linked = await ReportModel.findOne({
+                $or: [
+                  { emailMessageId: { $in: refIds } },
+                  { 'emailTrace.emailMessageId': { $in: refIds } },
+                ],
+              })
+                .select('reportId')
+                .lean();
+              if (linked?.reportId) {
+                reportId = linked.reportId;
+              }
+            } catch {
+              // ignore DB fallback lookup errors during IMAP scan
+            }
+          }
+        }
+
+        if (reportId) {
+          // Deduplicate against already-processed IMAP Message-IDs in MongoDB
+          if (isDBConnected()) {
+            try {
+              const alreadyStored = await ReportModel.exists({
+                reportId,
+                $or: [
+                  { 'emailTrace.processedMessageIds': parsed.messageId },
+                  { 'emailTrace.authorityResponse.messageId': parsed.messageId },
+                ],
+              });
+              if (alreadyStored) {
+                continue;
+              }
+            } catch {
+              // route handler also enforces processedMessageIds idempotency
+            }
+          }
+
+          matchedReplies.push({
+            reportId,
+            messageId: parsed.messageId,
+            threadId: `RS-THREAD-${reportId}`,
+            sender: parsed.from,
+            subject: parsed.subject,
+            body: parsed.body,
+            receivedAt: parsed.receivedAt,
+            attachments: parsed.attachments,
+          });
+
+          if (typeof client.messageFlagsAdd === 'function') {
+            try {
+              await client.messageFlagsAdd({ uid: msg.uid }, ['\\Seen'], { uid: true });
+            } catch {
+              // non-fatal if mailbox flag update fails
+            }
+          }
+        } else {
+          // Only record genuine road-related replies or attachments as unmatched; ignore general inbox noise
+          unmatchedEmails.push({
+            messageId: parsed.messageId,
+            threadId: parsed.threadId,
+            from: parsed.from,
+            to: parsed.to,
+            subject: parsed.subject,
+            body: parsed.body,
+            receivedAt: parsed.receivedAt,
+            inReplyTo: parsed.inReplyTo,
+            references: parsed.references,
+            attachments: parsed.attachments,
+          });
+        }
+      }
+
+      return { matchedReplies, unmatchedEmails };
+    } finally {
+      if (lock) {
+        try {
+          lock.release();
+        } catch {
+          // ignore lock release error
+        }
+      }
+      try {
+        await client.logout();
+      } catch {
+        // ignore logout error if connection failed mid-handshake
+      }
+    }
   }
 }

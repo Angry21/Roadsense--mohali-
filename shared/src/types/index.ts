@@ -209,6 +209,15 @@ export interface AuthorityResponseData {
   messageId: string;
 }
 
+export interface InboundReplyEntry {
+  messageId: string;
+  sender: string;
+  subject: string;
+  body: string;
+  receivedAt: string; // ISO-8601
+  hasAttachment?: boolean;
+}
+
 export interface EmailTraceData {
   emailMessageId?: string;
   emailThreadId?: string;
@@ -220,6 +229,8 @@ export interface EmailTraceData {
   provider?: string;
   status: EmailDeliveryStatus;
   authorityResponse?: AuthorityResponseData;
+  processedMessageIds?: string[];
+  inboundReplies?: InboundReplyEntry[];
 }
 
 export type AuthorityMode = 'demo' | 'official';
