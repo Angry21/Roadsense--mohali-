@@ -101,10 +101,17 @@ if (require.main === module) {
         config.gmailAppPassword &&
         isDBConnected()
       ) {
-        const pollIntervalMs = 60_000;
+        const pollIntervalMs = 20_000;
         console.log(
           `[RoadSense Email] Starting background Gmail IMAP reply poller (every ${pollIntervalMs / 1000}s)`
         );
+        const initialTimer = setTimeout(() => {
+          void syncAndProcessReplies().catch((err) => {
+            console.warn('[RoadSense Email] Initial IMAP sync warning:', (err as Error)?.message);
+          });
+        }, 3_000);
+        initialTimer.unref();
+
         const pollTimer = setInterval(() => {
           void syncAndProcessReplies().catch((err) => {
             console.warn('[RoadSense Email] Background IMAP sync warning:', (err as Error)?.message);

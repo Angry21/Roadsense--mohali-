@@ -269,6 +269,9 @@ export class GmailEmailProvider implements EmailProvider {
       host: 'imap.gmail.com',
       port: 993,
       secure: true,
+      connectionTimeout: 15_000,
+      greetingTimeout: 15_000,
+      socketTimeout: 30_000,
       auth: {
         user: config.gmailUser,
         pass: config.gmailAppPassword.replace(/\s+/g, ''),
@@ -407,9 +410,17 @@ export class GmailEmailProvider implements EmailProvider {
       const recentUids = allUids.slice(-IMAP_MAX_MESSAGES_PER_SYNC);
       const ownAddress = config.gmailUser.toLowerCase();
 
+      // Drain the IMAP fetch stream completely before issuing any flag/DB calls to avoid ImapFlow deadlocks
+      const rawMessages: Array<{ uid: number; source: Buffer }> = [];
       for await (const msg of client.fetch(recentUids, { uid: true, source: true }, { uid: true })) {
-        if (!msg.source || !Buffer.isBuffer(msg.source)) continue;
+        if (msg.source && Buffer.isBuffer(msg.source)) {
+          rawMessages.push({ uid: msg.uid, source: msg.source });
+        }
+      }
 
+      const uidsToMarkSeen: number[] = [];
+
+      for (const msg of rawMessages) {
         const parsed = await parseInboundMimeMessage(msg.source);
 
         // Ignore RoadSense's own outbound citizen notification emails if they appear in INBOX
@@ -480,16 +491,8 @@ export class GmailEmailProvider implements EmailProvider {
             receivedAt: parsed.receivedAt,
             attachments: parsed.attachments,
           });
-
-          if (typeof client.messageFlagsAdd === 'function') {
-            try {
-              await client.messageFlagsAdd({ uid: msg.uid }, ['\\Seen'], { uid: true });
-            } catch {
-              // non-fatal if mailbox flag update fails
-            }
-          }
+          uidsToMarkSeen.push(msg.uid);
         } else {
-          // Only record genuine road-related replies or attachments as unmatched; ignore general inbox noise
           unmatchedEmails.push({
             messageId: parsed.messageId,
             threadId: parsed.threadId,
@@ -502,6 +505,14 @@ export class GmailEmailProvider implements EmailProvider {
             references: parsed.references,
             attachments: parsed.attachments,
           });
+        }
+      }
+
+      if (uidsToMarkSeen.length > 0 && typeof client.messageFlagsAdd === 'function') {
+        try {
+          await client.messageFlagsAdd(uidsToMarkSeen, ['\\Seen'], { uid: true });
+        } catch {
+          // non-fatal if mailbox flag update fails
         }
       }
 
