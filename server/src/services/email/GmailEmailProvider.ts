@@ -43,6 +43,8 @@ export interface ParsedInboundEmail extends IncomingEmailMessage {
 export interface ImapClientLike {
   connect(): Promise<void>;
   logout(): Promise<void>;
+  close?(): void;
+  on?(event: string, listener: (err: Error) => void): unknown;
   getMailboxLock(mailbox: string): Promise<{ release(): void }>;
   search(criteria: Record<string, unknown>, options?: Record<string, unknown>): Promise<number[] | false>;
   fetch(
@@ -265,7 +267,7 @@ export class GmailEmailProvider implements EmailProvider {
   }
 
   protected createImapClient(): ImapClientLike {
-    return new ImapFlow({
+    const client = new ImapFlow({
       host: 'imap.gmail.com',
       port: 993,
       secure: true,
@@ -277,7 +279,11 @@ export class GmailEmailProvider implements EmailProvider {
         pass: config.gmailAppPassword.replace(/\s+/g, ''),
       },
       logger: false,
-    }) as unknown as ImapClientLike;
+    });
+    client.on('error', (err: Error) => {
+      console.warn('[RoadSense IMAP] Transient ImapFlow socket error:', err?.message || err);
+    });
+    return client as unknown as ImapClientLike;
   }
 
   async sendComplaint(options: SendComplaintOptions): Promise<SendComplaintResult> {
@@ -392,6 +398,11 @@ export class GmailEmailProvider implements EmailProvider {
     }
 
     const client = this.createImapClient();
+    if (typeof client.on === 'function') {
+      client.on('error', (err: Error) => {
+        console.warn('[RoadSense IMAP] Transient socket error during sync:', err?.message || err);
+      });
+    }
     const matchedReplies: MatchedReply[] = [];
     const unmatchedEmails: IncomingEmailMessage[] = [];
 
@@ -528,7 +539,11 @@ export class GmailEmailProvider implements EmailProvider {
       try {
         await client.logout();
       } catch {
-        // ignore logout error if connection failed mid-handshake
+        try {
+          client.close?.();
+        } catch {
+          // ignore close error if socket already reset
+        }
       }
     }
   }

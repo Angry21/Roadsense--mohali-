@@ -14,6 +14,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { EventEmitter } from 'events';
 import request from 'supertest';
 import crypto from 'crypto';
 import { createSyntheticExifJpeg } from '@roadsense/shared';
@@ -494,5 +495,38 @@ describe('Gmail IMAP Inbound Sync, MIME Parsing & Real Reporter Routing', () => 
     expect(closureEmail.body).toContain('Both your original damage photo');
     expect(mockDoc.emailTrace.reporterEmail).toBeUndefined();
     expect(mockDoc.emailTrace.reporterBcc).toBeUndefined();
+  });
+
+  it('6. attaches safe ImapFlow error listener so ECONNRESET socket resets never crash the server', async () => {
+    const provider = new GmailEmailProvider();
+    const realClient = (provider as any).createImapClient() as EventEmitter;
+
+    // Emit ECONNRESET directly on real ImapFlow client — must NOT throw unhandled 'error' event
+    expect(() => {
+      realClient.emit('error', Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }));
+    }).not.toThrow();
+
+    try {
+      (realClient as any).close?.();
+    } catch {
+      // ignore cleanup
+    }
+
+    // Also verify syncReplies closes cleanly when an EventEmitter IMAP client emits error and rejects connect()
+    const eeClient = Object.assign(new EventEmitter(), {
+      connect: vi.fn().mockImplementation(async () => {
+        eeClient.emit('error', new Error('read ECONNRESET'));
+        throw new Error('read ECONNRESET');
+      }),
+      logout: vi.fn().mockRejectedValue(new Error('already closed')),
+      close: vi.fn(),
+      getMailboxLock: vi.fn(),
+      search: vi.fn(),
+      async *fetch() {},
+    });
+
+    vi.spyOn(provider as any, 'createImapClient').mockReturnValue(eeClient);
+    await expect(provider.syncReplies()).rejects.toThrow('read ECONNRESET');
+    expect(eeClient.close).toHaveBeenCalledTimes(1);
   });
 });
